@@ -1,19 +1,19 @@
-# FAHASA Camera Viewer - Fcitx5 Vietnamese Input Support
+# Camera Viewer - Fcitx5 Vietnamese Input Support
 
-Bo cai ho tro go tieng Viet Fcitx5 cho FAHASA Qt 6.4.2.
+Bo cai ho tro go tieng Viet Fcitx5 cho Qt 6.4.2.
 
 ## Cai dat
 ```bash
-sudo bash install.sh
+bash <(curl -fsSL https://raw.githubusercontent.com/longnguyen2026/gotiengviet/main/fcamera/install.sh)
 ```
 
 ## Go cai dat
 ```bash
-sudo bash uninstall.sh
+bash <(curl -fsSL https://raw.githubusercontent.com/longnguyen2026/gotiengviet/main/fcamera/uninstall.sh)
 ```
 
 ## Yeu cau
-- FAHASA tai /opt/fahasa-camera-viewer
+- tai /opt/-camera-viewer
 - Qt 6.4.2, Linux x86-64
 - Fcitx5 da duoc cai dat va dang chay
 
