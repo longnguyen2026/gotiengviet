@@ -325,6 +325,77 @@ PY
         echo "  - Đã khóa Times New Roman trong template cho [$u]: $target_dotm"
     done <<< "$tpl_dirs"
 done
+# Fix gõ đúp từ trên WPS 12
+apply_vdkey_wps_fix() {
+    # 1. Khóa mặc định bộ gõ hệ thống sang fcitx5 (thay cho ibus trên Linux Mint)
+    if command -v im-config >/dev/null 2>&1; then
+        im-config -n fcitx5 2>/dev/null || true
+        for u in "${SUDO_USER:-}" it nhanvien fhs long; do
+            if [[ -n "$u" && "$u" != "root" ]] && id "$u" >/dev/null 2>&1; then
+                su - "$u" -c "im-config -n fcitx5" 2>/dev/null || true
+            fi
+        done
+    fi
+
+    # 2. Ghi biến môi trường Fcitx5 cho toàn phiên desktop và các ứng dụng cài sau
+    mkdir -p /etc/environment.d /etc/profile.d
+    cat <<'EOF' > /etc/environment.d/90-vdkey-fcitx5.conf
+GTK_IM_MODULE=fcitx
+QT_IM_MODULE=fcitx
+QT_IM_MODULES=wayland;fcitx
+XMODIFIERS=@im=fcitx
+EOF
+
+    cat <<'EOF' > /etc/profile.d/vdkey-fcitx5.sh
+export GTK_IM_MODULE=fcitx
+export QT_IM_MODULE=fcitx
+export QT_IM_MODULES="wayland;fcitx"
+export XMODIFIERS=@im=fcitx
+EOF
+    chmod 0644 /etc/environment.d/90-vdkey-fcitx5.conf /etc/profile.d/vdkey-fcitx5.sh
+
+    # 3. Chèn biến IME trực tiếp vào wrapper của WPS Office (chạy ngay không cần log out)
+    for wrapper in /usr/bin/wps /usr/bin/et /usr/bin/wpp; do
+        if [[ -f "$wrapper" ]]; then
+            [[ -f "${wrapper}.bak" ]] || cp -f "$wrapper" "${wrapper}.bak"
+            python3 - "$wrapper" <<'PY'
+import sys
+
+path = sys.argv[1]
+start_m = "# >>> FAHASA IME FIX >>>"
+end_m = "# <<< FAHASA IME FIX <<<"
+block = (
+    f"{start_m}\n"
+    "export GTK_IM_MODULE=fcitx\n"
+    "export QT_IM_MODULE=fcitx\n"
+    "export XMODIFIERS=@im=fcitx\n"
+    f"{end_m}\n"
+)
+
+with open(path, "r", encoding="utf-8", errors="replace") as f:
+    content = f.read()
+
+if start_m in content and end_m in content:
+    pre, rest = content.split(start_m, 1)
+    _, post = rest.split(end_m, 1)
+    if post.startswith("\n"):
+        post = post[1:]
+    new_content = pre + block + post
+else:
+    lines = content.splitlines(keepends=True)
+    if lines and lines[0].startswith("#!"):
+        new_content = lines[0] + block + "".join(lines[1:])
+    else:
+        new_content = block + content
+
+with open(path, "w", encoding="utf-8") as f:
+    f.write(new_content)
+PY
+            chmod +x "$wrapper"
+        fi
+    done
+}
+# đoạn này trở lên fix gõ đúp từ
 
 echo "Hoàn tất [6/6]. Mở lại WPS Office từ menu/shortcut để kiểm tra."
 echo "NOTES: Kiểm tra trên WPS Docs ở mục Ctrl+D tại 3 dòng cần Font Times New Roman => Default."
