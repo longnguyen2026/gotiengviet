@@ -63,6 +63,7 @@ install_zip_fonts() {
     mkdir -p "$dest_dir" "$extract_sub"
     unzip -oq "$zip_path" -d "$extract_sub"
     find "$extract_sub" -type f \( -iname "*.ttf" -o -iname "*.otf" -o -iname "*.ttc" \) -exec cp -f {} "$dest_dir/" \;
+    find "$dest_dir" -type f -size 0c -delete
     find "$dest_dir" -type f -exec chmod 0644 {} +
     chmod 0755 "$dest_dir"
 }
@@ -87,6 +88,7 @@ else
     echo "  - Cảnh báo: Không tải được gói font VNI từ Google Drive (kiểm tra kết nối hoặc quyền chia sẻ link)."
 fi
 
+find /usr/local/share/fonts -type f -size 0c -delete 2>/dev/null || true
 fc-cache -fv >/dev/null 2>&1 || fc-cache -f
 
 echo "[3/6] Dọn tiến trình WPS Office cũ và cập nhật wrapper bộ gõ (Fcitx5 / IBus)..."
@@ -189,7 +191,7 @@ for u in it nhanvien fhs long; do
 done
 mapfile -t unique_users < <(printf '%s\n' "${target_users[@]}" | awk '!seen[$0]++')
 
-echo "[5/6] Tắt tăng tốc phần cứng và dọn cache WPS chống đơ lag..."
+echo "[5/6] Tắt tăng tốc phần cứng, khóa font Sheet Times New Roman và dọn cache WPS..."
 for u in "${unique_users[@]}"; do
     user_home=$(getent passwd "$u" | cut -d: -f6)
     [[ -n "$user_home" && -d "$user_home" ]] || continue
@@ -209,7 +211,12 @@ if os.path.exists(conf):
 
 filtered = [
     l for l in lines
-    if not l.strip().startswith(("common\\EnableHardwareAcceleration=", "wpscloudsvr\\"))
+    if not l.strip().startswith((
+        "common\\EnableHardwareAcceleration=",
+        "wpscloudsvr\\",
+        "et\\Application%20Settings\\StandardFont=",
+        "et\\Application%20Settings\\ThemeStandardFont=",
+    ))
 ]
 if not any(l.strip() == "[6.0]" for l in filtered):
     filtered.insert(0, "[6.0]\n")
@@ -220,6 +227,8 @@ for l in filtered:
     out.append(l)
     if l.strip() == "[6.0]" and not inserted:
         out.append("common\\EnableHardwareAcceleration=false\n")
+        out.append("et\\Application%20Settings\\StandardFont=Times New Roman\n")
+        out.append("et\\Application%20Settings\\ThemeStandardFont=Times New Roman\n")
         inserted = True
 
 with open(conf, "w", encoding="utf-8") as f:
@@ -228,7 +237,7 @@ PY
 
     rm -rf "${user_home}/.cache/Kingsoft" "${user_home}/.local/share/Kingsoft/office6/data/backup/"*.tmp 2>/dev/null || true
     chown -R "$u:$u" "$conf_dir" 2>/dev/null || true
-    echo "  - Đã tối ưu cấu hình & dọn cache cho user: $u"
+    echo "  - Đã tối ưu cấu hình, khóa font Sheet & dọn cache cho user: $u"
 done
 
 echo "[6/6] Khóa font mặc định Times New Roman trong template Normal.dotm cho các tài khoản..."
@@ -318,4 +327,3 @@ PY
 done
 
 echo "Hoàn tất [6/6]. Mở lại WPS Office từ menu/shortcut để kiểm tra."
-echo "Nhở kiểm tra trong Ctrl+D xem 3 dòng đã dùng Times New Roman mặc định chưa?."
