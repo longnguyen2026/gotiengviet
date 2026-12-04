@@ -138,4 +138,4 @@ PY
     echo "  - Đã tối ưu cấu hình & dọn cache cho user: $u"
 done
 
-echo "Hoàn tất. Mở lại WPS Office và kiểm tra (lưu ý: nếu tài liệu mới vẫn dùng font mặc định cũ, nhấn Ctrl+D chọn Times New Roman -> Default)."
+echo "CẦN ĐỌC DÒNG NÀY => Hoàn tất. Mở lại WPS Office và kiểm tra (lưu ý: nếu tài liệu mới vẫn dùng font mặc định cũ, nhấn Ctrl+D chọn Times New Roman -> Default)."
