@@ -328,12 +328,12 @@ fi
 # 5. Xóa biến môi trường toàn cục (tránh cảnh báo Wayland khi khởi động KDE Plasma)
 rm -f "$USER_HOME/.config/environment.d/fcitx5.conf"
 
-# 6. Chỉ nhúng biến môi trường cục bộ vào file khởi chạy WPS Office (ứng dụng XWayland/Qt5)
-for f in /usr/bin/wps /usr/bin/et /usr/bin/wpp; do
-    if [ -f "$f" ] && ! grep -q "QT_IM_MODULE=fcitx" "$f"; then
-        sudo sed -i '2i export GTK_IM_MODULE=fcitx\nexport QT_IM_MODULE=fcitx\nexport XMODIFIERS=@im=fcitx' "$f"
-    fi
-done
+## 6. Chỉ nhúng biến môi trường cục bộ vào file khởi chạy WPS Office (ứng dụng XWayland/Qt5)
+#for f in /usr/bin/wps /usr/bin/et /usr/bin/wpp; do
+#    if [ -f "$f" ] && ! grep -q "QT_IM_MODULE=fcitx" "$f"; then
+#        sudo sed -i '2i export GTK_IM_MODULE=fcitx\nexport QT_IM_MODULE=fcitx\nexport XMODIFIERS=@im=fcitx' "$f"
+#    fi
+#done
 
 echo "=== [7/7] KHỞI ĐỘNG LẠI TIẾN TRÌNH FCITX5 VÀ RELOAD GIAO DIỆN ==="
 pkill -9 -f fcitx5 2>/dev/null || true
