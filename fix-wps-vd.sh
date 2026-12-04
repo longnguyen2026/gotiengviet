@@ -7,11 +7,14 @@ if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
 fi
 
 export DEBIAN_FRONTEND=noninteractive
-GITHUB_DOTM_URL="https://raw.githubusercontent.com/longnguyen2026/office/main/Normal.dotm"
-TMP_DOTM="/tmp/fahasa-normal-template.dotm"
+
+GDRIVE_MS_FONTS_ID="1a4Z3aPT3lAIy_V8SwKsZgDv7eY1RptvN"
+GDRIVE_VNI_FONTS_ID="1N6mkOZonvxfjLowAxza961lkaIJwrGH_"
+TMP_DIR="/tmp/fahasa-wps-fix-$$"
+mkdir -p "$TMP_DIR"
 
 cleanup_tmp() {
-    rm -f "$TMP_DOTM" 2>/dev/null || true
+    rm -rf "$TMP_DIR" 2>/dev/null || true
 }
 trap cleanup_tmp EXIT
 
@@ -31,16 +34,65 @@ prepare_dpkg_clean() {
     apt-get install -f -y
 }
 
+download_gdrive_zip() {
+    local file_id="$1"
+    local out_zip="$2"
+    local url="https://drive.google.com/uc?export=download&id=${file_id}"
+
+    curl -fsSL -L -c "$TMP_DIR/cookies.txt" "$url" -o "$out_zip" 2>/dev/null || return 1
+    if unzip -tq "$out_zip" >/dev/null 2>&1; then
+        return 0
+    fi
+
+    local confirm_token
+    confirm_token=$(grep -oE 'confirm=([0-9A-Za-z_-]+)' "$out_zip" | head -n 1 | cut -d= -f2 || true)
+    if [[ -n "$confirm_token" ]]; then
+        curl -fsSL -L -b "$TMP_DIR/cookies.txt" "https://drive.google.com/uc?export=download&confirm=${confirm_token}&id=${file_id}" -o "$out_zip" 2>/dev/null || return 1
+        unzip -tq "$out_zip" >/dev/null 2>&1 && return 0
+    fi
+
+    curl -fsSL -L "https://drive.usercontent.google.com/download?id=${file_id}&export=download&confirm=t" -o "$out_zip" 2>/dev/null || return 1
+    unzip -tq "$out_zip" >/dev/null 2>&1
+}
+
+install_zip_fonts() {
+    local zip_path="$1"
+    local dest_dir="$2"
+    local extract_sub="$3"
+
+    mkdir -p "$dest_dir" "$extract_sub"
+    unzip -oq "$zip_path" -d "$extract_sub"
+    find "$extract_sub" -type f \( -iname "*.ttf" -o -iname "*.otf" -o -iname "*.ttc" \) -exec cp -f {} "$dest_dir/" \;
+    find "$dest_dir" -type f -exec chmod 0644 {} +
+    chmod 0755 "$dest_dir"
+}
+
 echo "[1/6] Kiểm tra hệ thống gói và cài đặt công cụ hỗ trợ (curl, unzip, cabextract, fontconfig)..."
 prepare_dpkg_clean
 apt-get update -y
 apt-get install -y curl unzip cabextract fontconfig
 
-echo "[2/6] Dọn tiến trình WPS Office cũ và wpscloudsvr..."
+echo "[2/6] Tải và cài đặt bộ font Microsoft (Times New Roman) & font VNI từ Google Drive..."
+if download_gdrive_zip "$GDRIVE_MS_FONTS_ID" "$TMP_DIR/ms-fonts.zip"; then
+    install_zip_fonts "$TMP_DIR/ms-fonts.zip" "/usr/local/share/fonts/ms-fonts" "$TMP_DIR/ex-ms"
+    echo "  - Đã cài xong bộ font Microsoft (Times New Roman) vào /usr/local/share/fonts/ms-fonts"
+else
+    echo "  - Cảnh báo: Không tải được gói font Microsoft từ Google Drive (kiểm tra kết nối hoặc quyền chia sẻ link)."
+fi
+
+if download_gdrive_zip "$GDRIVE_VNI_FONTS_ID" "$TMP_DIR/vni-fonts.zip"; then
+    install_zip_fonts "$TMP_DIR/vni-fonts.zip" "/usr/local/share/fonts/vni-fonts" "$TMP_DIR/ex-vni"
+    echo "  - Đã cài xong bộ font VNI vào /usr/local/share/fonts/vni-fonts"
+else
+    echo "  - Cảnh báo: Không tải được gói font VNI từ Google Drive (kiểm tra kết nối hoặc quyền chia sẻ link)."
+fi
+
+fc-cache -fv >/dev/null 2>&1 || fc-cache -f
+
+echo "[3/6] Dọn tiến trình WPS Office cũ và cập nhật wrapper bộ gõ (Fcitx5 / IBus)..."
 pkill -9 -f "/opt/kingsoft/wps-office" 2>/dev/null || true
 pkill -9 -f "wpscloudsvr" 2>/dev/null || true
 
-echo "[3/6] Cập nhật biến môi trường bộ gõ (Fcitx5 / IBus) cho wrapper WPS Office..."
 IM_BLOCK_START="# >>> FAHASA IME FIX >>>"
 IM_BLOCK_END="# <<< FAHASA IME FIX <<<"
 IM_LINES='if pgrep -x fcitx5 >/dev/null 2>&1; then
@@ -57,7 +109,6 @@ else
   export XMODIFIERS=@im=fcitx
 fi'
 
-updated=0
 for wrapper in /usr/bin/wps /usr/bin/et /usr/bin/wpp; do
     if [[ -f "$wrapper" ]]; then
         [[ -f "${wrapper}.bak" ]] || cp -f "$wrapper" "${wrapper}.bak"
@@ -97,37 +148,32 @@ if new_content != content:
 PY
         chmod +x "$wrapper"
         bash -n "$wrapper"
-        echo "  - Đã cập nhật & kiểm tra cú pháp: $wrapper"
-        updated=$((updated + 1))
+        echo "  - Đã cập nhật wrapper: $wrapper"
     fi
 done
 
-if [[ "$updated" -eq 0 ]]; then
-    echo "Không tìm thấy /usr/bin/wps, /usr/bin/et hoặc /usr/bin/wpp."
-    exit 1
-fi
-
-echo "[4/6] Cấu hình Fontconfig chống nhảy font tiếng Việt cho WPS..."
+echo "[4/6] Cấu hình Fontconfig ưu tiên Times New Roman và chống nhảy font tiếng Việt..."
 mkdir -p /etc/fonts/conf.d
 cat <<'EOF' > /etc/fonts/conf.d/99-wps-vietnamese-fix.conf
 <?xml version="1.0"?>
 <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
 <fontconfig>
   <match target="pattern">
-    <test name="lang" compare="contains">
-      <string>vi</string>
-    </test>
-    <edit name="family" mode="prepend">
-      <string>Liberation Sans</string>
-      <string>Noto Sans</string>
-    </edit>
-  </match>
-  <match target="pattern">
     <test qual="any" name="family">
       <string>Times New Roman</string>
     </test>
-    <edit name="family" mode="prepend" binding="same">
-      <string>Liberation Serif</string>
+    <edit name="family" mode="prepend" binding="strong">
+      <string>Times New Roman</string>
+    </edit>
+  </match>
+  <match target="pattern">
+    <test name="lang" compare="contains">
+      <string>vi</string>
+    </test>
+    <edit name="family" mode="append">
+      <string>Times New Roman</string>
+      <string>Liberation Sans</string>
+      <string>Noto Sans</string>
     </edit>
   </match>
 </fontconfig>
@@ -185,53 +231,91 @@ PY
     echo "  - Đã tối ưu cấu hình & dọn cache cho user: $u"
 done
 
-echo "[6/6] Đồng bộ template Normal.dotm khóa Times New Roman cho các tài khoản..."
-src_dotm=""
-for cand in \
-    "/home/long/.local/share/Kingsoft/office6/templates/wps/en_US/Normal.dotm" \
-    "/home/long/.local/share/Kingsoft/office6/templates/wps/vi_VN/Normal.dotm"; do
-    if [[ -f "$cand" && -s "$cand" ]]; then
-        src_dotm="$cand"
-        break
-    fi
+echo "[6/6] Khóa font mặc định Times New Roman trong template Normal.dotm cho các tài khoản..."
+BASE_DOTM="$TMP_DIR/Normal-TimesNewRoman.dotm"
+python3 - "$BASE_DOTM" <<'PY'
+import sys, zipfile
+
+out_path = sys.argv[1]
+content_types = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+</Types>
+"""
+rels = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>
+"""
+styles_xml = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:docDefaults>
+    <w:rPrDefault>
+      <w:rPr>
+        <w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman" w:eastAsia="Times New Roman"/>
+      </w:rPr>
+    </w:rPrDefault>
+  </w:docDefaults>
+</w:styles>
+"""
+with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+    zf.writestr("[Content_Types].xml", content_types)
+    zf.writestr("_rels/.rels", rels)
+    zf.writestr("word/styles.xml", styles_xml)
+PY
+
+for u in "${unique_users[@]}"; do
+    u_home=$(getent passwd "$u" | cut -d: -f6)
+    [[ -n "$u_home" && -d "$u_home" ]] || continue
+
+    tpl_base="$u_home/.local/share/Kingsoft/office6/templates/wps"
+    tpl_dirs=$(find "$tpl_base" -mindepth 1 -maxdepth 1 -type d 2>/dev/null || true)
+    [[ -z "$tpl_dirs" ]] && tpl_dirs="$tpl_base/en_US"
+
+    while IFS= read -r d; do
+        [[ -n "$d" ]] || continue
+        mkdir -p "$d"
+        target_dotm="$d/Normal.dotm"
+        if [[ -f "$target_dotm" && -s "$target_dotm" ]]; then
+            [[ -f "${target_dotm}.bak" ]] || cp -f "$target_dotm" "${target_dotm}.bak" 2>/dev/null || true
+            python3 - "$target_dotm" "$BASE_DOTM" <<'PY'
+import os, shutil, sys, zipfile, xml.etree.ElementTree as ET
+
+target, fallback = sys.argv[1:3]
+W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+ET.register_namespace("w", W_NS)
+
+try:
+    tmp_zip = target + ".tmp.zip"
+    patched = False
+    with zipfile.ZipFile(target, "r") as zin, zipfile.ZipFile(tmp_zip, "w", compression=zipfile.ZIP_DEFLATED) as zout:
+        for item in zin.infolist():
+            data = zin.read(item.filename)
+            if item.filename == "word/styles.xml":
+                root = ET.fromstring(data)
+                for elem in root.iter(f"{{{W_NS}}}rFonts"):
+                    for attr in ("ascii", "hAnsi", "cs", "eastAsia"):
+                        elem.set(f"{{{W_NS}}}{attr}", "Times New Roman")
+                    patched = True
+                data = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+            zout.writestr(item, data)
+    if patched:
+        shutil.move(tmp_zip, target)
+    else:
+        os.remove(tmp_zip)
+        shutil.copyfile(fallback, target)
+except Exception:
+    shutil.copyfile(fallback, target)
+PY
+        else
+            cp -f "$BASE_DOTM" "$target_dotm"
+        fi
+        chown -R "$u:$u" "$u_home/.local/share/Kingsoft" 2>/dev/null || true
+        echo "  - Đã khóa Times New Roman trong template cho [$u]: $target_dotm"
+    done <<< "$tpl_dirs"
 done
 
-if [[ -z "$src_dotm" ]]; then
-    existing_dotm=$(find /home -path "*/.local/share/Kingsoft/office6/templates/wps/*/Normal.dotm" -type f -size +0c 2>/dev/null | head -n 1 || true)
-    [[ -n "$existing_dotm" ]] && src_dotm="$existing_dotm"
-fi
-
-if [[ -z "$src_dotm" ]]; then
-    if curl -fsSL "$GITHUB_DOTM_URL" -o "$TMP_DOTM" 2>/dev/null && [[ -s "$TMP_DOTM" ]]; then
-        src_dotm="$TMP_DOTM"
-    fi
-fi
-
-if [[ -n "$src_dotm" && -f "$src_dotm" ]]; then
-    for u in "${unique_users[@]}"; do
-        u_home=$(getent passwd "$u" | cut -d: -f6)
-        [[ -n "$u_home" && -d "$u_home" ]] || continue
-
-        tpl_base="$u_home/.local/share/Kingsoft/office6/templates/wps"
-        tpl_dirs=$(find "$tpl_base" -mindepth 1 -maxdepth 1 -type d 2>/dev/null || true)
-        [[ -z "$tpl_dirs" ]] && tpl_dirs="$tpl_base/en_US"
-
-        while IFS= read -r d; do
-            [[ -n "$d" ]] || continue
-            mkdir -p "$d"
-            if [[ -f "$d/Normal.dotm" && "$d/Normal.dotm" != "$src_dotm" && ! -f "$d/Normal.dotm.bak" ]]; then
-                cp -f "$d/Normal.dotm" "$d/Normal.dotm.bak" 2>/dev/null || true
-            fi
-            if [[ "$d/Normal.dotm" != "$src_dotm" ]]; then
-                cp -f "$src_dotm" "$d/Normal.dotm"
-            fi
-            chown -R "$u:$u" "$u_home/.local/share/Kingsoft" 2>/dev/null || true
-            echo "  - Đã đồng bộ Normal.dotm cho [$u]: $d/Normal.dotm"
-        done <<< "$tpl_dirs"
-    done
-else
-    echo "  - Bỏ qua đồng bộ Normal.dotm (chưa có file nguồn cục bộ hoặc chưa tải được từ GitHub)."
-fi
-
 echo "Hoàn tất [6/6]. Mở lại WPS Office từ menu/shortcut để kiểm tra."
-echo "Lưu ý: Nhớ vào WPS, nhấn Ctrl+D và chọn font mặc định cho 3 dòng Times New Roman."
+echo "Nhở kiểm tra trong Ctrl+D xem 3 dòng đã dùng Times New Roman mặc định chưa?."
