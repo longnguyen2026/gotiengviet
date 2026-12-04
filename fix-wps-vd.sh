@@ -325,10 +325,11 @@ PY
         echo "  - Đã khóa Times New Roman trong template cho [$u]: $target_dotm"
     done <<< "$tpl_dirs"
 done
+
 # Fix gõ đúp từ trên WPS 12
 apply_vdkey_wps_fix() {
-    # 1. Khóa mặc định bộ gõ hệ thống sang fcitx5 (thay cho ibus trên Linux Mint)
-    if command -v im-config >/dev/null 2>&1; then
+    # 1. Chỉ khóa mặc định hệ thống sang fcitx5 khi đang chạy fcitx5 (tránh ảnh hưởng máy dùng ibus)
+    if pgrep -x fcitx5 >/dev/null 2>&1 && command -v im-config >/dev/null 2>&1; then
         im-config -n fcitx5 2>/dev/null || true
         for u in "${SUDO_USER:-}" it nhanvien fhs long; do
             if [[ -n "$u" && "$u" != "root" ]] && id "$u" >/dev/null 2>&1; then
@@ -395,6 +396,8 @@ PY
         fi
     done
 }
+
+apply_vdkey_wps_fix
 # đoạn này trở lên fix gõ đúp từ
 
 echo "Hoàn tất [6/6]. Mở lại WPS Office từ menu/shortcut để kiểm tra."
