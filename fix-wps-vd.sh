@@ -327,3 +327,4 @@ PY
 done
 
 echo "Hoàn tất [6/6]. Mở lại WPS Office từ menu/shortcut để kiểm tra."
+echo "NOTES: Kiểm tra trên WPS Docs ở mục Ctrl+D tại 3 dòng cần Font Times New Roman => Default."
