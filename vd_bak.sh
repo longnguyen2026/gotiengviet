@@ -1,22 +1,53 @@
 #!/bin/bash
 set -e
 
-echo "=== [1/7] XÁC ĐỊNH NGƯỜI DÙNG VÀ MÔI TRƯỜNG HỆ THỐNG ==="
-ACTUAL_USER="${SUDO_USER:-$USER}"
-USER_HOME=$(eval echo "~$ACTUAL_USER")
-
-if [ -z "$ACTUAL_USER" ] || [ "$ACTUAL_USER" = "root" ]; then
-    ACTUAL_USER=$(logname 2>/dev/null || who | awk '{print $1}' | head -n 1)
-    USER_HOME=$(eval echo "~$ACTUAL_USER")
+echo "=== [0/7] KIỂM TRA QUYỀN HẠN & MÔI TRƯỜNG TRIỂN KHAI ==="
+IS_MINT=false
+if [ -f /etc/os-release ]; then
+    . /etc/os-release
+    if [[ "${ID,,}" == *"mint"* ]] || [[ "${NAME,,}" == *"linux mint"* ]]; then
+        IS_MINT=true
+    fi
 fi
 
+# Truy vết tài khoản đăng nhập gốc của máy (chống lách qua lệnh 'su it' hoặc 'sudo')
+LOGIN_USER=$(logname 2>/dev/null || true)
+SESSION_USER=""
+if command -v loginctl >/dev/null 2>&1; then
+    SESSION_USER=$(loginctl list-sessions --no-legend 2>/dev/null | awk '{print $3}' | grep -v '^root$' | head -n 1 || true)
+fi
+WHO_USER=$(who 2>/dev/null | awk '{print $1}' | grep -v '^root$' | head -n 1 || true)
+CURRENT_USER=$(whoami 2>/dev/null || id -un)
+
+if [ "$IS_MINT" = true ]; then
+    if [ "$LOGIN_USER" = "nhanvien" ] || \
+       [ "$SESSION_USER" = "nhanvien" ] || \
+       [ "$WHO_USER" = "nhanvien" ] || \
+       [ "${SUDO_USER:-}" = "nhanvien" ] || \
+       [ "${USER:-}" = "nhanvien" ] || \
+       [ "$CURRENT_USER" = "nhanvien" ]; then
+        echo "========================================================================="
+        echo "⛔ TỪ CHỐI CÀI ĐẶT: Máy trạm Linux Mint đang thuộc phiên user 'nhanvien'."
+        echo "   Hệ thống chặn cài đặt VDKey kể cả khi chuyển quyền qua 'su it' / 'sudo'."
+        echo "========================================================================="
+        exit 1
+    fi
+fi
+
+echo "=== [1/7] XÁC ĐỊNH NGƯỜI DÙNG VÀ MÔI TRƯỜNG HỆ THỐNG ==="
+ACTUAL_USER="${SUDO_USER:-$USER}"
+if [ -z "$ACTUAL_USER" ] || [ "$ACTUAL_USER" = "root" ]; then
+    ACTUAL_USER="${LOGIN_USER:-$WHO_USER}"
+fi
+USER_HOME=$(eval echo "~$ACTUAL_USER")
 ACTUAL_UID=$(id -u "$ACTUAL_USER")
+
 echo "-> Cài đặt cho User: $ACTUAL_USER (UID: $ACTUAL_UID)"
 echo "-> Thư mục Home: $USER_HOME"
 
 echo "=== [2/7] CÀI ĐẶT CÁC GÓI PHỤ THUỘC (DEPENDENCIES) ==="
-sudo apt-get update -qq
-sudo apt-get install -y -qq \
+sudo apt-get update
+sudo apt-get install -y \
     fcitx5 \
     fcitx5-chinese-addons \
     fcitx5-frontend-qt5 \
@@ -267,68 +298,7 @@ EOF
 
 cat << 'EOF' > "$USER_FCITX_DIR/conf/classicui.conf"
 Vertical Candidate List=False
-WheelForPaging=True#!/bin/bash
-set -e
-
-echo "=== [1/7] XÁC ĐỊNH NGƯỜI DÙNG VÀ MÔI TRƯỜNG HỆ THỐNG ==="
-ACTUAL_USER="${SUDO_USER:-$USER}"
-USER_HOME=$(eval echo "~$ACTUAL_USER")
-
-if [ -z "$ACTUAL_USER" ] || [ "$ACTUAL_USER" = "root" ]; then
-    ACTUAL_USER=$(logname 2>/dev/null || who | awk '{print $1}' | head -n 1)
-    USER_HOME=$(eval echo "~$ACTUAL_USER")
-fi
-
-ACTUAL_UID=$(id -u "$ACTUAL_USER")
-echo "-> Cài đặt cho User: $ACTUAL_USER (UID: $ACTUAL_UID)"
-echo "-> Thư mục Home: $USER_HOME"
-
-echo "=== [2/7] CÀI ĐẶT CÁC GÓI PHỤ THUỘC (DEPENDENCIES) ==="
-sudo apt-get update -qq
-sudo apt-get install -y -qq \
-    fcitx5 \
-    fcitx5-chinese-addons \
-    fcitx5-frontend-qt5 \
-    fcitx5-frontend-qt6 \
-    fcitx5-module-xorg \
-    fcitx5-frontend-gtk3 \
-    fcitx5-frontend-gtk4 \
-    libfcitx5qt6dbusaddons1 \
-    libfcitx5utils2 \
-    libfcitx5config6 \
-    libfcitx5core7 \
-    librsvg2-bin \
-    imagemagick \
-    wget \
-    curl 2>/dev/null || true
-
-echo "=== [3/7] TẢI VÀ CÀI ĐẶT GÓI .DEB VDKEY ==="
-TEMP_DEB="/tmp/vdkey-latest.deb"
-rm -f "$TEMP_DEB"
-
-RELEASE_DEB_URL="https://github.com/longnguyen2026/gotiengviet/releases/download/vdkey/vdkey-2.0.0-Linux.deb"
-
-echo "-> Đang tải gói .deb từ Release GitHub..."
-curl -fL "$RELEASE_DEB_URL" -o "$TEMP_DEB" || true
-
-if [ ! -s "$TEMP_DEB" ]; then
-    echo "-> Quét file .deb cục bộ trên hệ thống..."
-    LOCAL_DEB=$(find "$USER_HOME" "$PWD" -maxdepth 3 -name "vdkey*.deb" 2>/dev/null | head -n 1)
-    if [ -n "$LOCAL_DEB" ] && [ -s "$LOCAL_DEB" ]; then
-        cp -f "$LOCAL_DEB" "$TEMP_DEB"
-    fi
-fi
-
-if [ -s "$TEMP_DEB" ]; then
-    echo "-> Tiến hành cài đặt gói .deb..."
-    sudo dpkg -i --force-overwrite "$TEMP_DEB" || sudo apt-get install -f -y
-else
-    echo "LỖI: Không tìm thấy gói .deb hợp lệ!"
-    exit 1
-fi
-
-# Tự động vá lỗi Segmentation Fault (PyQt6 / SIP) trên Python 3.14
-
+WheelForPaging=True
 Font="Sans 10"
 MenuFont="Sans 10"
 TrayFont="Sans Bold 10"
