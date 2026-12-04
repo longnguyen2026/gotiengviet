@@ -12,11 +12,11 @@ IM_LINES='export GTK_IM_MODULE=fcitx
 export QT_IM_MODULE=fcitx
 export XMODIFIERS=@im=fcitx'
 
-echo "[1/3] Dọn tiến trình WPS Office cũ đang chạy ngầm..."
+echo "[1/4] Dọn tiến trình WPS Office cũ và wpscloudsvr..."
 pkill -9 -f "/opt/kingsoft/wps-office" 2>/dev/null || true
 pkill -9 -f "wpscloudsvr" 2>/dev/null || true
 
-echo "[2/3] Cập nhật biến môi trường Fcitx5 cho wrapper WPS Office..."
+echo "[2/4] Cập nhật biến môi trường Fcitx5 cho wrapper WPS Office..."
 updated=0
 for wrapper in /usr/bin/wps /usr/bin/et /usr/bin/wpp; do
     if [[ -f "$wrapper" ]]; then
@@ -59,5 +59,83 @@ if [[ "$updated" -eq 0 ]]; then
     exit 1
 fi
 
-echo "[3/3] Hoàn tất."
-echo "Hãy mở lại WPS Office từ menu/shortcut và kiểm tra gõ tiếng Việt có dấu."
+echo "[3/4] Cấu hình Fontconfig chống nhảy font tiếng Việt cho WPS..."
+mkdir -p /etc/fonts/conf.d
+cat <<'EOF' > /etc/fonts/conf.d/99-wps-vietnamese-fix.conf
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig>
+  <match target="pattern">
+    <test name="lang" compare="contains">
+      <string>vi</string>
+    </test>
+    <edit name="family" mode="prepend">
+      <string>Liberation Sans</string>
+      <string>Noto Sans</string>
+    </edit>
+  </match>
+  <match target="pattern">
+    <test qual="any" name="family">
+      <string>Times New Roman</string>
+    </test>
+    <edit name="family" mode="prepend" binding="same">
+      <string>Liberation Serif</string>
+    </edit>
+  </match>
+</fontconfig>
+EOF
+fc-cache -f
+
+echo "[4/4] Tắt tăng tốc phần cứng và dọn cache WPS chống đơ lag..."
+target_users=()
+[[ -n "${SUDO_USER:-}" && "${SUDO_USER}" != "root" ]] && target_users+=("${SUDO_USER}")
+for u in it nhanvien fhs; do
+    if id "$u" >/dev/null 2>&1; then
+        target_users+=("$u")
+    fi
+done
+
+mapfile -t unique_users < <(printf '%s\n' "${target_users[@]}" | awk '!seen[$0]++')
+
+for u in "${unique_users[@]}"; do
+    user_home=$(getent passwd "$u" | cut -d: -f6)
+    [[ -n "$user_home" && -d "$user_home" ]] || continue
+
+    conf_dir="${user_home}/.config/Kingsoft"
+    conf_file="${conf_dir}/Office.conf"
+    mkdir -p "$conf_dir"
+
+    python3 - "$conf_file" <<'PY'
+import os, sys
+
+conf = sys.argv[1]
+lines = []
+if os.path.exists(conf):
+    with open(conf, "r", encoding="utf-8", errors="replace") as f:
+        lines = f.readlines()
+
+filtered = [
+    l for l in lines
+    if not l.strip().startswith(("common\\EnableHardwareAcceleration=", "wpscloudsvr\\"))
+]
+if not any(l.strip() == "[6.0]" for l in filtered):
+    filtered.insert(0, "[6.0]\n")
+
+out = []
+inserted = False
+for l in filtered:
+    out.append(l)
+    if l.strip() == "[6.0]" and not inserted:
+        out.append("common\\EnableHardwareAcceleration=false\n")
+        inserted = True
+
+with open(conf, "w", encoding="utf-8") as f:
+    f.writelines(out)
+PY
+
+    rm -rf "${user_home}/.cache/Kingsoft" "${user_home}/.local/share/Kingsoft/office6/data/backup/"*.tmp 2>/dev/null || true
+    chown -R "$u:$u" "$conf_dir" 2>/dev/null || true
+    echo "  - Đã tối ưu cấu hình & dọn cache cho user: $u"
+done
+
+echo "Hoàn tất. Mở lại WPS Office và kiểm tra (lưu ý: nếu tài liệu mới vẫn dùng font mặc định cũ, nhấn Ctrl+D chọn Times New Roman -> Default)."
