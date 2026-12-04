@@ -13,5 +13,5 @@ curl -fsSL https://raw.githubusercontent.com/longnguyen2026/fix-ibus-chrome-mint
 ### Fix lỗi gõ tiếng việt WPS 12
 
 ````bash
-curl -fsSL https://raw.githubusercontent.com/longnguyen2026/office/main/fix-wps-vd.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/longnguyen2026/gotiengviet/main/fix-wps-vd.sh | sudo bash
 ````
