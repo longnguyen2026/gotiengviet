@@ -10,3 +10,8 @@ bash <(curl -fsSL https://raw.githubusercontent.com/longnguyen2026/gotiengviet/m
 ````bash
 curl -fsSL https://raw.githubusercontent.com/longnguyen2026/fix-ibus-chrome-mint/main/fix-ibus-chrome.sh | bash
 ````
+### Fix lỗi gõ tiếng việt WPS 12
+
+````bash
+curl -fsSL https://raw.githubusercontent.com/longnguyen2026/office/main/fix-wps-vd.sh | sudo bash
+````
