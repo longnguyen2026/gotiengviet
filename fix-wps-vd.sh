@@ -328,49 +328,57 @@ PY
 done
 
 # Fix gõ đúp từ trên WPS 12
-apply_vdkey_wps_fix() {
-    # 1. Chỉ khóa mặc định hệ thống sang fcitx5 khi đang chạy fcitx5 (tránh ảnh hưởng máy dùng ibus)
-    if pgrep -x fcitx5 >/dev/null 2>&1 && command -v im-config >/dev/null 2>&1; then
-        im-config -n fcitx5 2>/dev/null || true
-        for u in "${SUDO_USER:-}" it nhanvien fhs long; do
-            if [[ -n "$u" && "$u" != "root" ]] && id "$u" >/dev/null 2>&1; then
-                su - "$u" -c "im-config -n fcitx5" 2>/dev/null || true
-            fi
-        done
-    fi
 
-    # 2. Ghi biến môi trường Fcitx5 cho toàn phiên desktop và các ứng dụng cài sau
-    mkdir -p /etc/environment.d /etc/profile.d
-    cat <<'EOF' > /etc/environment.d/90-vdkey-fcitx5.conf
+apply_vdkey_wps_fix() {
+    if pgrep -x fcitx5 >/dev/null 2>&1 || command -v vdkey >/dev/null 2>&1; then
+        if command -v im-config >/dev/null 2>&1; then
+            im-config -n fcitx5 2>/dev/null || true
+            for u in "${SUDO_USER:-}" it nhanvien fhs long; do
+                if [[ -n "$u" && "$u" != "root" ]] && id "$u" >/dev/null 2>&1; then
+                    su - "$u" -c "im-config -n fcitx5" 2>/dev/null || true
+                fi
+            done
+        fi
+
+        mkdir -p /etc/environment.d /etc/profile.d
+        cat <<'EOF' > /etc/environment.d/90-vdkey-fcitx5.conf
 GTK_IM_MODULE=fcitx
 QT_IM_MODULE=fcitx
 QT_IM_MODULES=wayland;fcitx
 XMODIFIERS=@im=fcitx
 EOF
 
-    cat <<'EOF' > /etc/profile.d/vdkey-fcitx5.sh
+        cat <<'EOF' > /etc/profile.d/vdkey-fcitx5.sh
 export GTK_IM_MODULE=fcitx
 export QT_IM_MODULE=fcitx
 export QT_IM_MODULES="wayland;fcitx"
 export XMODIFIERS=@im=fcitx
 EOF
-    chmod 0644 /etc/environment.d/90-vdkey-fcitx5.conf /etc/profile.d/vdkey-fcitx5.sh
+        chmod 0644 /etc/environment.d/90-vdkey-fcitx5.conf /etc/profile.d/vdkey-fcitx5.sh
 
-    # 3. Chèn biến IME trực tiếp vào wrapper của WPS Office (chạy ngay không cần log out)
-    for wrapper in /usr/bin/wps /usr/bin/et /usr/bin/wpp; do
-        if [[ -f "$wrapper" ]]; then
-            [[ -f "${wrapper}.bak" ]] || cp -f "$wrapper" "${wrapper}.bak"
-            python3 - "$wrapper" <<'PY'
+        for u in "${SUDO_USER:-}" it nhanvien fhs long; do
+            if [[ -n "$u" && "$u" != "root" ]] && id "$u" >/dev/null 2>&1; then
+                u_uid=$(id -u "$u")
+                if [[ -S "/run/user/${u_uid}/bus" ]]; then
+                    su - "$u" -c "export GTK_IM_MODULE=fcitx QT_IM_MODULE=fcitx QT_IM_MODULES=wayland\;fcitx XMODIFIERS=@im=fcitx; dbus-update-activation-environment --systemd GTK_IM_MODULE QT_IM_MODULE QT_IM_MODULES XMODIFIERS 2>/dev/null || true; systemctl --user import-environment GTK_IM_MODULE QT_IM_MODULE QT_IM_MODULES XMODIFIERS 2>/dev/null || true" || true
+                fi
+            fi
+        done
+
+        for wrapper in /usr/bin/wps /usr/bin/et /usr/bin/wpp; do
+            if [[ -f "$wrapper" ]]; then
+                [[ -f "${wrapper}.bak" ]] || cp -f "$wrapper" "${wrapper}.bak"
+                python3 - "$wrapper" <<'PY'
 import sys
 
 path = sys.argv[1]
 start_m = "# >>> FAHASA IME FIX >>>"
 end_m = "# <<< FAHASA IME FIX <<<"
-
 block = (
     f"{start_m}\n"
     "export GTK_IM_MODULE=fcitx\n"
-    "export QT_IM_MODULE=xim\n"
+    "export QT_IM_MODULE=fcitx\n"
+    "export QT_IM_MODULES=wayland;fcitx\n"
     "export XMODIFIERS=@im=fcitx\n"
     f"{end_m}\n"
 )
@@ -394,12 +402,12 @@ else:
 with open(path, "w", encoding="utf-8") as f:
     f.write(new_content)
 PY
-            chmod +x "$wrapper"
-        fi
-    done
+                chmod +x "$wrapper"
+            fi
+        done
+    fi
 }
 
-apply_vdkey_wps_fix
 # đoạn này trở lên fix gõ đúp từ
 
 echo "Hoàn tất [6/6]. Mở lại WPS Office từ menu/shortcut để kiểm tra."
