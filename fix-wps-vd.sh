@@ -97,9 +97,10 @@ pkill -9 -f "wpscloudsvr" 2>/dev/null || true
 
 IM_BLOCK_START="# >>> FAHASA IME FIX >>>"
 IM_BLOCK_END="# <<< FAHASA IME FIX <<<"
+
 IM_LINES='if pgrep -x fcitx5 >/dev/null 2>&1; then
   export GTK_IM_MODULE=fcitx
-  export QT_IM_MODULE=fcitx
+  export QT_IM_MODULE=xim
   export XMODIFIERS=@im=fcitx
 elif pgrep -x ibus-daemon >/dev/null 2>&1; then
   export GTK_IM_MODULE=ibus
@@ -107,7 +108,7 @@ elif pgrep -x ibus-daemon >/dev/null 2>&1; then
   export XMODIFIERS=@im=ibus
 else
   export GTK_IM_MODULE=fcitx
-  export QT_IM_MODULE=fcitx
+  export QT_IM_MODULE=xim
   export XMODIFIERS=@im=fcitx
 fi'
 
@@ -365,10 +366,11 @@ import sys
 path = sys.argv[1]
 start_m = "# >>> FAHASA IME FIX >>>"
 end_m = "# <<< FAHASA IME FIX <<<"
+
 block = (
     f"{start_m}\n"
     "export GTK_IM_MODULE=fcitx\n"
-    "export QT_IM_MODULE=fcitx\n"
+    "export QT_IM_MODULE=xim\n"
     "export XMODIFIERS=@im=fcitx\n"
     f"{end_m}\n"
 )
