@@ -451,12 +451,23 @@ if [[ -x "$FAHASA_APP" ]] || [[ -x "/usr/bin/fahasa-camera-viewer" ]]; then
     echo "=========================================================="
     echo "-> Tiến hành cài hỗ trợ Fcitx5 và VDKey cho FAHASA..."
 
-    if bash <(curl -fsSL "https://raw.githubusercontent.com/longnguyen2026/gotiengviet/main/fcamera.sh"); then
-        echo "-> Đã hoàn tất hỗ trợ tiếng Việt cho FAHASA."
+    FCAMERA_TMP=$(mktemp)
+
+    if curl -fLsS \
+        "https://raw.githubusercontent.com/longnguyen2026/gotiengviet/main/fcamera.sh" \
+        -o "$FCAMERA_TMP" && [[ -s "$FCAMERA_TMP" ]]; then
+
+        if bash "$FCAMERA_TMP"; then
+            echo "-> Đã hoàn tất hỗ trợ tiếng Việt cho FAHASA."
+        else
+            echo "-> CẢNH BÁO: Không cài được hỗ trợ Fcitx5 cho FAHASA."
+        fi
     else
-        echo "-> CẢNH BÁO: Không cài được hỗ trợ Fcitx5 cho FAHASA."
-        echo "-> Bạn có thể chạy lại lệnh cài FAHASA riêng."
+        echo "-> LỖI: Không tải được fcamera.sh từ GitHub."
     fi
+
+    rm -f "$FCAMERA_TMP"
+    
 else
     echo ""
     echo "-> Không phát hiện FAHASA Camera Viewer."
