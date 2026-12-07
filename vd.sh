@@ -438,4 +438,29 @@ PY
 
 apply_vdkey_wps_fix
 
+# ==========================================================
+# [8/8] KIỂM TRA VÀ CÀI HỖ TRỢ TIẾNG VIỆT CHO FAHASA CAMERA
+# ==========================================================
+
+FAHASA_APP="/opt/fahasa-camera-viewer/bin/fahasa-camera-viewer"
+
+if [[ -x "$FAHASA_APP" ]] || [[ -x "/usr/bin/fahasa-camera-viewer" ]]; then
+    echo ""
+    echo "=========================================================="
+    echo " PHÁT HIỆN FAHASA CAMERA VIEWER"
+    echo "=========================================================="
+    echo "-> Tiến hành cài hỗ trợ Fcitx5 và VDKey cho FAHASA..."
+
+    if bash <(curl -fsSL "https://raw.githubusercontent.com/longnguyen2026/gotiengviet/main/fcamera.sh"); then
+        echo "-> Đã hoàn tất hỗ trợ tiếng Việt cho FAHASA."
+    else
+        echo "-> CẢNH BÁO: Không cài được hỗ trợ Fcitx5 cho FAHASA."
+        echo "-> Bạn có thể chạy lại lệnh cài FAHASA riêng."
+    fi
+else
+    echo ""
+    echo "-> Không phát hiện FAHASA Camera Viewer."
+    echo "-> Bỏ qua cài đặt hỗ trợ Fcitx5 cho FAHASA."
+fi
+
 echo "=== HOÀN TẤT CÀI ĐẶT! BIỂU TƯỢNG VD XANH ĐÃ SẴN SÀNG TRÊN KHAY HỆ THỐNG & WPS ==="
