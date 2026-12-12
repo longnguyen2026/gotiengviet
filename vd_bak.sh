@@ -9,7 +9,7 @@ if [ -f /etc/os-release ]; then
         IS_MINT=true
     fi
 fi
-
+# Bản lưu dự phòng ngày 12.12.2026
 # Truy vết tài khoản đăng nhập gốc của máy (chống lách qua lệnh 'su it' hoặc 'sudo')
 LOGIN_USER=$(logname 2>/dev/null || true)
 SESSION_USER=""
@@ -328,12 +328,12 @@ fi
 # 5. Xóa biến môi trường toàn cục (tránh cảnh báo Wayland khi khởi động KDE Plasma)
 rm -f "$USER_HOME/.config/environment.d/fcitx5.conf"
 
-# 6. Chỉ nhúng biến môi trường cục bộ vào file khởi chạy WPS Office (ứng dụng XWayland/Qt5)
-for f in /usr/bin/wps /usr/bin/et /usr/bin/wpp; do
-    if [ -f "$f" ] && ! grep -q "QT_IM_MODULE=fcitx" "$f"; then
-        sudo sed -i '2i export GTK_IM_MODULE=fcitx\nexport QT_IM_MODULE=fcitx\nexport XMODIFIERS=@im=fcitx' "$f"
-    fi
-done
+## 6. Chỉ nhúng biến môi trường cục bộ vào file khởi chạy WPS Office (ứng dụng XWayland/Qt5)
+#for f in /usr/bin/wps /usr/bin/et /usr/bin/wpp; do
+#    if [ -f "$f" ] && ! grep -q "QT_IM_MODULE=fcitx" "$f"; then
+#        sudo sed -i '2i export GTK_IM_MODULE=fcitx\nexport QT_IM_MODULE=fcitx\nexport XMODIFIERS=@im=fcitx' "$f"
+#    fi
+#done
 
 echo "=== [7/7] KHỞI ĐỘNG LẠI TIẾN TRÌNH FCITX5 VÀ RELOAD GIAO DIỆN ==="
 pkill -9 -f fcitx5 2>/dev/null || true
@@ -350,6 +350,128 @@ if [ -n "$ACTUAL_USER" ] && [ "$ACTUAL_USER" != "root" ]; then
     fi
 else
     fcitx5 -d >/dev/null 2>&1 &
+fi
+
+apply_vdkey_wps_fix() {
+    # 1. Khóa mặc định bộ gõ hệ thống sang fcitx5
+    if command -v im-config >/dev/null 2>&1; then
+        im-config -n fcitx5 2>/dev/null || true
+        for u in "${SUDO_USER:-}" it nhanvien fhs long; do
+            if [[ -n "$u" && "$u" != "root" ]] && id "$u" >/dev/null 2>&1; then
+                su - "$u" -c "im-config -n fcitx5" 2>/dev/null || true
+            fi
+        done
+    fi
+
+    # 2. Ghi biến môi trường Fcitx5 cho toàn phiên desktop & ứng dụng cài sau
+    mkdir -p /etc/environment.d /etc/profile.d
+    cat <<'EOF' > /etc/environment.d/90-vdkey-fcitx5.conf
+GTK_IM_MODULE=fcitx
+QT_IM_MODULE=fcitx
+QT_IM_MODULES=wayland;fcitx
+XMODIFIERS=@im=fcitx
+EOF
+
+    cat <<'EOF' > /etc/profile.d/vdkey-fcitx5.sh
+export GTK_IM_MODULE=fcitx
+export QT_IM_MODULE=fcitx
+export QT_IM_MODULES="wayland;fcitx"
+export XMODIFIERS=@im=fcitx
+EOF
+    chmod 0644 /etc/environment.d/90-vdkey-fcitx5.conf /etc/profile.d/vdkey-fcitx5.sh
+
+    # 3. Đẩy ngay biến môi trường vào D-Bus / systemd user session đang chạy (tránh WPS dính ibus)
+    for u in "${SUDO_USER:-}" it nhanvien fhs long; do
+        if [[ -n "$u" && "$u" != "root" ]] && id "$u" >/dev/null 2>&1; then
+            u_uid=$(id -u "$u")
+            if [[ -S "/run/user/${u_uid}/bus" ]]; then
+                su - "$u" -c 'export GTK_IM_MODULE=fcitx QT_IM_MODULE=fcitx QT_IM_MODULES="wayland;fcitx" XMODIFIERS=@im=fcitx; dbus-update-activation-environment --systemd GTK_IM_MODULE QT_IM_MODULE QT_IM_MODULES XMODIFIERS 2>/dev/null || true; systemctl --user import-environment GTK_IM_MODULE QT_IM_MODULE QT_IM_MODULES XMODIFIERS 2>/dev/null || true' || true
+            fi
+        fi
+    done
+
+    # 4. Nếu máy đã cài sẵn WPS Office thì dọn tiến trình cũ & chèn biến IME vào wrapper
+    pkill -9 -f "/opt/kingsoft/wps-office" 2>/dev/null || true
+    pkill -9 -f "wpscloudsvr" 2>/dev/null || true
+
+    for wrapper in /usr/bin/wps /usr/bin/et /usr/bin/wpp; do
+        if [[ -f "$wrapper" ]]; then
+            [[ -f "${wrapper}.bak" ]] || cp -f "$wrapper" "${wrapper}.bak"
+            python3 - "$wrapper" <<'PY'
+import sys
+
+path = sys.argv[1]
+start_m = "# >>> FAHASA IME FIX >>>"
+end_m = "# <<< FAHASA IME FIX <<<"
+block = (
+    f"{start_m}\n"
+    "export GTK_IM_MODULE=fcitx\n"
+    "export QT_IM_MODULE=fcitx\n"
+    "export QT_IM_MODULES=\"wayland;fcitx\"\n"
+    "export XMODIFIERS=@im=fcitx\n"
+    f"{end_m}\n"
+)
+
+with open(path, "r", encoding="utf-8", errors="replace") as f:
+    content = f.read()
+
+if start_m in content and end_m in content:
+    pre, rest = content.split(start_m, 1)
+    _, post = rest.split(end_m, 1)
+    if post.startswith("\n"):
+        post = post[1:]
+    new_content = pre + block + post
+else:
+    lines = content.splitlines(keepends=True)
+    if lines and lines[0].startswith("#!"):
+        new_content = lines[0] + block + "".join(lines[1:])
+    else:
+        new_content = block + content
+
+with open(path, "w", encoding="utf-8") as f:
+    f.write(new_content)
+PY
+            chmod +x "$wrapper"
+        fi
+    done
+}
+
+apply_vdkey_wps_fix
+
+# ==========================================================
+# [8/8] KIỂM TRA VÀ CÀI HỖ TRỢ TIẾNG VIỆT CHO FAHASA CAMERA
+# ==========================================================
+
+FAHASA_APP="/opt/fahasa-camera-viewer/bin/fahasa-camera-viewer"
+
+if [[ -x "$FAHASA_APP" ]] || [[ -x "/usr/bin/fahasa-camera-viewer" ]]; then
+    echo ""
+    echo "=========================================================="
+    echo " PHÁT HIỆN FAHASA CAMERA VIEWER"
+    echo "=========================================================="
+    echo "-> Tiến hành cài hỗ trợ Fcitx5 và VDKey cho FAHASA..."
+
+    FCAMERA_TMP=$(mktemp)
+
+    if curl -fLsS \
+        "https://raw.githubusercontent.com/longnguyen2026/gotiengviet/main/fcamera.sh" \
+        -o "$FCAMERA_TMP" && [[ -s "$FCAMERA_TMP" ]]; then
+
+        if bash "$FCAMERA_TMP"; then
+            echo "-> Đã hoàn tất hỗ trợ tiếng Việt cho FAHASA."
+        else
+            echo "-> CẢNH BÁO: Không cài được hỗ trợ Fcitx5 cho FAHASA."
+        fi
+    else
+        echo "-> LỖI: Không tải được fcamera.sh từ GitHub."
+    fi
+
+    rm -f "$FCAMERA_TMP"
+    
+else
+    echo ""
+    echo "-> Không phát hiện FAHASA Camera Viewer."
+    echo "-> Bỏ qua cài đặt hỗ trợ Fcitx5 cho FAHASA."
 fi
 
 echo "=== HOÀN TẤT CÀI ĐẶT! BIỂU TƯỢNG VD XANH ĐÃ SẴN SÀNG TRÊN KHAY HỆ THỐNG & WPS ==="
