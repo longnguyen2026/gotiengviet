@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-echo "=== [0/7] KIỂM TRA QUYỀN HẠN & MÔI TRƯỜNG TRIỂN KHAI ==="
+echo "=== [0/8] KIỂM TRA QUYỀN HẠN & MÔI TRƯỜNG TRIỂN KHAI ==="
 IS_MINT=false
 if [ -f /etc/os-release ]; then
     . /etc/os-release
@@ -9,7 +9,7 @@ if [ -f /etc/os-release ]; then
         IS_MINT=true
     fi
 fi
-
+# Bản này mới bổ sung cập nhật cấu hình gõ tiếng việt trên WPS ver 12 (cập nhật ngày 12.12.2026)
 # Truy vết tài khoản đăng nhập gốc của máy (chống lách qua lệnh 'su it' hoặc 'sudo')
 LOGIN_USER=$(logname 2>/dev/null || true)
 SESSION_USER=""
@@ -34,7 +34,7 @@ if [ "$IS_MINT" = true ]; then
     fi
 fi
 
-echo "=== [1/7] XÁC ĐỊNH NGƯỜI DÙNG VÀ MÔI TRƯỜNG HỆ THỐNG ==="
+echo "=== [1/8] XÁC ĐỊNH NGƯỜI DÙNG VÀ MÔI TRƯỜNG HỆ THỐNG ==="
 ACTUAL_USER="${SUDO_USER:-$USER}"
 if [ -z "$ACTUAL_USER" ] || [ "$ACTUAL_USER" = "root" ]; then
     ACTUAL_USER="${LOGIN_USER:-$WHO_USER}"
@@ -45,7 +45,7 @@ ACTUAL_UID=$(id -u "$ACTUAL_USER")
 echo "-> Cài đặt cho User: $ACTUAL_USER (UID: $ACTUAL_UID)"
 echo "-> Thư mục Home: $USER_HOME"
 
-echo "=== [2/7] CÀI ĐẶT CÁC GÓI PHỤ THUỘC (DEPENDENCIES) ==="
+echo "=== [2/8] CÀI ĐẶT CÁC GÓI PHỤ THUỘC (DEPENDENCIES) ==="
 sudo apt-get update
 sudo apt-get install -y \
     fcitx5 \
@@ -64,7 +64,7 @@ sudo apt-get install -y \
     wget \
     curl 2>/dev/null || true
 
-echo "=== [3/7] TẢI VÀ CÀI ĐẶT GÓI .DEB VDKEY ==="
+echo "=== [3/8] TẢI VÀ CÀI ĐẶT GÓI .DEB VDKEY ==="
 TEMP_DEB="/tmp/vdkey-latest.deb"
 rm -f "$TEMP_DEB"
 
@@ -103,7 +103,7 @@ with open(p, "w", encoding="utf-8") as f: f.write(c)
 '
 fi
 
-echo "=== [4/7] CẤU HÌNH INPUTMETHOD CHUẨN XÁC ==="
+echo "=== [4/8] CẤU HÌNH INPUTMETHOD CHUẨN XÁC ==="
 sudo mkdir -p /usr/share/fcitx5/inputmethod /usr/share/fcitx5/addon
 
 sudo tee /usr/share/fcitx5/inputmethod/vdkey.conf > /dev/null << 'EOF'
@@ -141,7 +141,7 @@ if [ -f "/usr/lib/fcitx5/vdkey.so" ] && [ ! -f "/usr/lib/x86_64-linux-gnu/fcitx5
     sudo ln -sf /usr/lib/fcitx5/vdkey.so /usr/lib/x86_64-linux-gnu/fcitx5/vdkey.so
 fi
 
-echo "=== [5/7] ĐỒNG BỘ ICON VD MÀU XANH DƯƠNG VÀO TOÀN BỘ HỆ THỐNG ==="
+echo "=== [5/8] ĐỒNG BỘ ICON VD MÀU XANH DƯƠNG VÀO TOÀN BỘ HỆ THỐNG ==="
 sudo mkdir -p /usr/share/icons/hicolor/scalable/apps
 sudo mkdir -p /usr/share/icons/hicolor/scalable/status
 sudo mkdir -p /usr/share/icons/hicolor/16x16/status
@@ -231,11 +231,11 @@ elif command -v kbuildsycoca5 >/dev/null 2>&1; then
     sudo -u "$ACTUAL_USER" kbuildsycoca5 --noincremental 2>/dev/null || true
 fi
 
-echo "=== [6/7] THIẾT LẬP PROFILE FCITX5 & KHÓA TRẠNG THÁI TOÀN HỆ THỐNG ==="
+echo "=== [6/8] THIẾT LẬP PROFILE FCITX5 & KHÓA TRẠNG THÁI TOÀN HỆ THỐNG ==="
 USER_FCITX_DIR="$USER_HOME/.config/fcitx5"
 mkdir -p "$USER_FCITX_DIR/addon" "$USER_FCITX_DIR/conf"
 
-# 1. Khóa trạng thái Active mặc định & dùng chung toàn cục (giữ song song Anh - Việt mượt mà, không trễ icon tray)
+# 1. Khóa trạng thái Active mặc định & dùng chung toàn cục
 cat << 'EOF' > "$USER_FCITX_DIR/config"
 [Hotkey]
 EnumerateWithTriggerKeys=True
@@ -325,17 +325,10 @@ if [ -n "$ACTUAL_USER" ] && [ "$ACTUAL_USER" != "root" ]; then
     sudo -u "$ACTUAL_USER" kwriteconfig6 --file kwinrc --group Wayland --key InputMethod --type path "/usr/share/applications/org.fcitx.Fcitx5.desktop" 2>/dev/null || true
 fi
 
-# 5. Xóa biến môi trường toàn cục (tránh cảnh báo Wayland khi khởi động KDE Plasma)
+# 5. Xóa biến môi trường toàn cục user cũ (tránh cảnh báo Wayland khi khởi động KDE Plasma)
 rm -f "$USER_HOME/.config/environment.d/fcitx5.conf"
 
-## 6. Chỉ nhúng biến môi trường cục bộ vào file khởi chạy WPS Office (ứng dụng XWayland/Qt5)
-#for f in /usr/bin/wps /usr/bin/et /usr/bin/wpp; do
-#    if [ -f "$f" ] && ! grep -q "QT_IM_MODULE=fcitx" "$f"; then
-#        sudo sed -i '2i export GTK_IM_MODULE=fcitx\nexport QT_IM_MODULE=fcitx\nexport XMODIFIERS=@im=fcitx' "$f"
-#    fi
-#done
-
-echo "=== [7/7] KHỞI ĐỘNG LẠI TIẾN TRÌNH FCITX5 VÀ RELOAD GIAO DIỆN ==="
+echo "=== [7/8] KHỞI ĐỘNG LẠI TIẾN TRÌNH FCITX5 VÀ CẤU HÌNH CHO WPS OFFICE ==="
 pkill -9 -f fcitx5 2>/dev/null || true
 sleep 1
 rm -rf "/run/user/$ACTUAL_UID/fcitx5"* "/tmp/fcitx5"* 2>/dev/null || true
@@ -353,48 +346,59 @@ else
 fi
 
 apply_vdkey_wps_fix() {
+    echo "-> Đang áp dụng cấu hình gõ tiếng Việt (VDKey/Fcitx5) cho hệ thống & WPS Office..."
+
     # 1. Khóa mặc định bộ gõ hệ thống sang fcitx5
     if command -v im-config >/dev/null 2>&1; then
-        im-config -n fcitx5 2>/dev/null || true
-        for u in "${SUDO_USER:-}" it nhanvien fhs long; do
+        sudo im-config -n fcitx5 2>/dev/null || true
+        for u in "$ACTUAL_USER" "${SUDO_USER:-}" it nhanvien fhs long; do
             if [[ -n "$u" && "$u" != "root" ]] && id "$u" >/dev/null 2>&1; then
-                su - "$u" -c "im-config -n fcitx5" 2>/dev/null || true
+                sudo -u "$u" im-config -n fcitx5 2>/dev/null || true
             fi
         done
     fi
 
-    # 2. Ghi biến môi trường Fcitx5 cho toàn phiên desktop & ứng dụng cài sau
-    mkdir -p /etc/environment.d /etc/profile.d
-    cat <<'EOF' > /etc/environment.d/90-vdkey-fcitx5.conf
+    # 2. Ghi biến môi trường Fcitx5 chuẩn cho toàn phiên desktop & ứng dụng cài sau
+    sudo mkdir -p /etc/environment.d /etc/profile.d
+    sudo tee /etc/environment.d/90-vdkey-fcitx5.conf > /dev/null <<'EOF'
 GTK_IM_MODULE=fcitx
 QT_IM_MODULE=fcitx
-QT_IM_MODULES=wayland;fcitx
 XMODIFIERS=@im=fcitx
 EOF
 
-    cat <<'EOF' > /etc/profile.d/vdkey-fcitx5.sh
+    sudo tee /etc/profile.d/vdkey-fcitx5.sh > /dev/null <<'EOF'
 export GTK_IM_MODULE=fcitx
 export QT_IM_MODULE=fcitx
-export QT_IM_MODULES="wayland;fcitx"
 export XMODIFIERS=@im=fcitx
 EOF
-    chmod 0644 /etc/environment.d/90-vdkey-fcitx5.conf /etc/profile.d/vdkey-fcitx5.sh
+    sudo chmod 0644 /etc/environment.d/90-vdkey-fcitx5.conf /etc/profile.d/vdkey-fcitx5.sh
 
     # 3. Đẩy ngay biến môi trường vào D-Bus / systemd user session đang chạy (tránh WPS dính ibus)
-    for u in "${SUDO_USER:-}" it nhanvien fhs long; do
+    for u in "$ACTUAL_USER" "${SUDO_USER:-}" it nhanvien fhs long; do
         if [[ -n "$u" && "$u" != "root" ]] && id "$u" >/dev/null 2>&1; then
             u_uid=$(id -u "$u")
             if [[ -S "/run/user/${u_uid}/bus" ]]; then
-                su - "$u" -c 'export GTK_IM_MODULE=fcitx QT_IM_MODULE=fcitx QT_IM_MODULES="wayland;fcitx" XMODIFIERS=@im=fcitx; dbus-update-activation-environment --systemd GTK_IM_MODULE QT_IM_MODULE QT_IM_MODULES XMODIFIERS 2>/dev/null || true; systemctl --user import-environment GTK_IM_MODULE QT_IM_MODULE QT_IM_MODULES XMODIFIERS 2>/dev/null || true' || true
+                sudo -u "$u" env XDG_RUNTIME_DIR="/run/user/${u_uid}" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/${u_uid}/bus" \
+                    dbus-update-activation-environment --systemd GTK_IM_MODULE QT_IM_MODULE XMODIFIERS 2>/dev/null || true
+                sudo -u "$u" env XDG_RUNTIME_DIR="/run/user/${u_uid}" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/${u_uid}/bus" \
+                    systemctl --user import-environment GTK_IM_MODULE QT_IM_MODULE XMODIFIERS 2>/dev/null || true
             fi
         fi
     done
 
-    # 4. Nếu máy đã cài sẵn WPS Office thì dọn tiến trình cũ & chèn biến IME vào wrapper
-    pkill -9 -f "/opt/kingsoft/wps-office" 2>/dev/null || true
-    pkill -9 -f "wpscloudsvr" 2>/dev/null || true
+    # 4. Tạo script dùng chung để symlink plugin Qt5 & chèn biến IME vào wrapper của WPS
+    sudo tee /usr/local/sbin/vdkey-patch-wps > /dev/null <<'EOF'
+#!/usr/bin/env bash
+SYS_QT5_PLUGIN=$(find /usr/lib -name "libfcitx5platforminputcontextplugin.so" 2>/dev/null | head -n 1)
+WPS_QT_DIR="/opt/kingsoft/wps-office/office6/qt/plugins/platforminputcontexts"
+if [ -n "$SYS_QT5_PLUGIN" ] && [ -d "/opt/kingsoft/wps-office/office6" ]; then
+    mkdir -p "$WPS_QT_DIR"
+    ln -sf "$SYS_QT5_PLUGIN" "$WPS_QT_DIR/libfcitx5platforminputcontextplugin.so"
+fi
 
-    for wrapper in /usr/bin/wps /usr/bin/et /usr/bin/wpp; do
+for dir in /usr/bin /usr/local/bin; do
+    for app in wps et wpp; do
+        wrapper="$dir/$app"
         if [[ -f "$wrapper" ]]; then
             [[ -f "${wrapper}.bak" ]] || cp -f "$wrapper" "${wrapper}.bak"
             python3 - "$wrapper" <<'PY'
@@ -407,7 +411,6 @@ block = (
     f"{start_m}\n"
     "export GTK_IM_MODULE=fcitx\n"
     "export QT_IM_MODULE=fcitx\n"
-    "export QT_IM_MODULES=\"wayland;fcitx\"\n"
     "export XMODIFIERS=@im=fcitx\n"
     f"{end_m}\n"
 )
@@ -434,6 +437,24 @@ PY
             chmod +x "$wrapper"
         fi
     done
+done
+EOF
+    sudo chmod +x /usr/local/sbin/vdkey-patch-wps
+
+    # 5. Cài APT Hook để sau này hễ cài hoặc cập nhật WPS Office là tự động chạy lại /usr/local/sbin/vdkey-patch-wps
+    sudo tee /etc/apt/apt.conf.d/99-wps-vdkey-fix > /dev/null <<'EOF'
+DPkg::Post-Invoke { "if [ -x /usr/local/sbin/vdkey-patch-wps ] && [ -d /opt/kingsoft/wps-office/office6 ]; then /usr/local/sbin/vdkey-patch-wps >/dev/null 2>&1 || true; fi"; };
+EOF
+
+    # 6. Nếu máy đã cài sẵn WPS Office thì dọn tiến trình cũ & vá ngay lập tức
+    if [ -d "/opt/kingsoft/wps-office/office6" ]; then
+        pkill -9 -f "/opt/kingsoft/wps-office" 2>/dev/null || true
+        pkill -9 -f "wpscloudsvr" 2>/dev/null || true
+        sudo /usr/local/sbin/vdkey-patch-wps
+        echo "-> Đã vá trực tiếp WPS Office hiện có trên máy."
+    else
+        echo "-> Máy chưa cài WPS: Đã thiết lập sẵn môi trường & APT Hook tự động vá khi cài WPS sau này."
+    fi
 }
 
 apply_vdkey_wps_fix
@@ -474,4 +495,4 @@ else
     echo "-> Bỏ qua cài đặt hỗ trợ Fcitx5 cho FAHASA."
 fi
 
-echo "=== HOÀN TẤT CÀI ĐẶT! BIỂU TƯỢNG VD XANH ĐÃ SẴN SÀNG TRÊN KHAY HỆ THỐNG & WPS ==="
+echo "=== HOÀN TẤT CÀI ĐẶT! BIỂU TƯỢNG VD XANH ĐÃ SẴN SÀNG TRÊN KHAY HỆ THỐNG, WPS & FAHASA CAMERA ==="
