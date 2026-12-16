@@ -1,20 +1,66 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # Fix lỗi Chrome không gõ được tiếng việt VDkey
-# 1. Ghi cờ --ozone-platform=x11 vào chrome-flags.conf cho user hiện tại
-USER_NAME="${SUDO_USER:-$USER}"
-USER_HOME=$(getent passwd "$USER_NAME" | cut -d: -f6)
 
-mkdir -p "$USER_HOME/.config" "$USER_HOME/.local/share/applications"
-cat <<'EOF' > "$USER_HOME/.config/chrome-flags.conf"
+echo "=== [1/3] XÁC ĐỊNH TÀI KHOẢN NGƯỜI DÙNG ==="
+LOGIN_USER=$(logname 2>/dev/null || true)
+SESSION_USER=""
+if command -v loginctl >/dev/null 2>&1; then
+    SESSION_USER=$(loginctl list-sessions --no-legend 2>/dev/null | awk '{print $3}' | grep -v '^root$' | head -n 1 || true)
+fi
+WHO_USER=$(who 2>/dev/null | awk '{print $1}' | grep -v '^root$' | head -n 1 || true)
+
+ACTUAL_USER="${SUDO_USER:-${USER:-}}"
+if [[ -z "$ACTUAL_USER" || "$ACTUAL_USER" == "root" ]]; then
+    ACTUAL_USER="${LOGIN_USER:-${SESSION_USER:-$WHO_USER}}"
+fi
+
+target_users=()
+[[ -n "$ACTUAL_USER" && "$ACTUAL_USER" != "root" ]] && target_users+=("$ACTUAL_USER")
+for candidate in it fhs long nhanvien; do
+    if id "$candidate" >/dev/null 2>&1; then
+        target_users+=("$candidate")
+    fi
+done
+mapfile -t unique_users < <(printf '%s\n' "${target_users[@]}" | awk '!seen[$0]++')
+
+if [[ ${#unique_users[@]} -eq 0 ]]; then
+    echo "Không tìm thấy tài khoản người dùng hợp lệ."
+    exit 1
+fi
+echo "-> Tài khoản áp dụng: ${unique_users[*]}"
+
+echo "=== [2/3] CẤU HÌNH CHROME CHẠY QUA X11 & ĐỒNG BỘ FCITX5 ==="
+for u in "${unique_users[@]}"; do
+    u_home=$(getent passwd "$u" | cut -d: -f6)
+    [[ -n "$u_home" && -d "$u_home" ]] || continue
+
+    # 1. Ghi cờ --ozone-platform=x11 vào chrome-flags.conf
+    sudo -u "$u" mkdir -p "$u_home/.config" "$u_home/.local/share/applications" </dev/null
+    sudo tee "$u_home/.config/chrome-flags.conf" >/dev/null <<'EOF'
 --ozone-platform=x11
 EOF
-chown "$USER_NAME:$USER_NAME" "$USER_HOME/.config/chrome-flags.conf"
+    sudo chown "$u:$u" "$u_home/.config/chrome-flags.conf"
 
-# 2. Ghi đè launcher cục bộ của Chrome để mọi cách mở từ menu đều nhận fcitx5
-if [[ -f /usr/share/applications/google-chrome.desktop ]]; then
-    cp -f /usr/share/applications/google-chrome.desktop "$USER_HOME/.local/share/applications/google-chrome.desktop"
-    sed -i 's|^Exec=/usr/bin/google-chrome-stable|Exec=env GTK_IM_MODULE=fcitx QT_IM_MODULE=fcitx XMODIFIERS=@im=fcitx /usr/bin/google-chrome-stable --ozone-platform=x11|g' "$USER_HOME/.local/share/applications/google-chrome.desktop"
-    chown "$USER_NAME:$USER_NAME" "$USER_HOME/.local/share/applications/google-chrome.desktop"
-    sudo -u "$USER_NAME" update-desktop-database "$USER_HOME/.local/share/applications" </dev/null >/dev/null 2>&1 || true
-fi
+    # 2. Cập nhật launcher cục bộ của Chrome để mở từ menu cũng nhận đủ biến fcitx5
+    if [[ -f /usr/share/applications/google-chrome.desktop ]]; then
+        sudo cp -f /usr/share/applications/google-chrome.desktop "$u_home/.local/share/applications/google-chrome.desktop"
+        sudo sed -i 's|^Exec=/usr/bin/google-chrome-stable|Exec=env GTK_IM_MODULE=fcitx QT_IM_MODULE=fcitx XMODIFIERS=@im=fcitx /usr/bin/google-chrome-stable --ozone-platform=x11|g' "$u_home/.local/share/applications/google-chrome.desktop"
+        sudo chown "$u:$u" "$u_home/.local/share/applications/google-chrome.desktop"
+        sudo -u "$u" update-desktop-database "$u_home/.local/share/applications" </dev/null >/dev/null 2>&1 || true
+    fi
+
+    # 3. Đồng bộ KWin Virtual Keyboard sang Fcitx 5 trên Kubuntu / KDE Plasma
+    if command -v kwriteconfig6 >/dev/null 2>&1; then
+        sudo -u "$u" kwriteconfig6 --file kwinrc --group Wayland --key InputMethod --type path "/usr/share/applications/org.fcitx.Fcitx5.desktop" </dev/null >/dev/null 2>&1 || true
+        sudo -u "$u" kwriteconfig6 --file kwinrc --group Layout --key SwitchingPolicy Global </dev/null >/dev/null 2>&1 || true
+    fi
+
+    echo "  - Đã cấu hình Chrome + Fcitx5 cho user: $u"
+done
+
+echo "=== [3/3] DỌN TIẾN TRÌNH CHROME CŨ ĐỂ ÁP DỤNG ==="
+sudo pkill -9 -x chrome 2>/dev/null || true
+sudo pkill -9 -f "chrome_crashpad" 2>/dev/null || true
+
+echo "=== HOÀN TẤT! MỞ LẠI GOOGLE CHROME ĐỂ GÕ TIẾNG VIỆT ==="
