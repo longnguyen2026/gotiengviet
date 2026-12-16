@@ -411,9 +411,7 @@ block = (
     f"{start_m}\n"
     "export GTK_IM_MODULE=fcitx\n"
     "export QT_IM_MODULE=fcitx\n"
-    "export XMODIFIERS=@im=fcitx\n"# ==========================================================
-# [8/8] KIỂM TRA VÀ CÀI HỖ TRỢ TIẾNG VIỆT CHO FAHASA CAMERA
-# ==========================================================
+    "export XMODIFIERS=@im=fcitx\n"
     f"{end_m}\n"
 )
 
@@ -462,84 +460,6 @@ EOF
 apply_vdkey_wps_fix
 
 # ==========================================================
-# 16.12.2026 Bổ sung đoạn sau fix lỗi không gõ được tiếng việt VDkey trên Chrome
-# ==========================================================
-apply_vdkey_chrome_fix() {
-    echo "-> Đang cấu hình Google Chrome chạy qua X11 & nhận Fcitx5/VDKey..."
-
-    local chrome_users=()
-    [[ -n "${ACTUAL_USER:-}" && "$ACTUAL_USER" != "root" ]] && chrome_users+=("$ACTUAL_USER")
-    for u in "${SUDO_USER:-}" it fhs long nhanvien; do
-        if [[ -n "$u" && "$u" != "root" ]] && id "$u" >/dev/null 2>&1; then
-            chrome_users+=("$u")
-        fi
-    done
-    mapfile -t unique_chrome_users < <(printf '%s\n' "${chrome_users[@]}" | awk '!seen[$0]++')
-
-    for u in "${unique_chrome_users[@]}"; do
-        local u_uid u_home
-        u_uid=$(id -u "$u")
-        u_home=$(getent passwd "$u" | cut -d: -f6)
-        [[ -n "$u_home" && -d "$u_home" ]] || continue
-
-        sudo -u "$u" mkdir -p "$u_home/.config" "$u_home/.local/share/applications" </dev/null || true
-
-        sudo tee "$u_home/.config/chrome-flags.conf" >/dev/null <<'EOF'
---ozone-platform=x11
-EOF
-        sudo chown "$u:$u" "$u_home/.config/chrome-flags.conf" || true
-
-        if [[ -f /usr/share/applications/google-chrome.desktop ]]; then
-            sudo cp -f /usr/share/applications/google-chrome.desktop "$u_home/.local/share/applications/google-chrome.desktop"
-            sudo python3 - "$u_home/.local/share/applications/google-chrome.desktop" <<'PY'
-import re, sys
-
-path = sys.argv[1]
-with open(path, "r", encoding="utf-8", errors="replace") as f:
-    content = f.read()
-
-pattern = re.compile(r"^Exec=(?:env\s+(?:[A-Za-z0-9_]+=[^\s]+\s+)*)?(/usr/bin/google-chrome-stable)\b(.*)$", re.M)
-def repl(m):
-    bin_path = m.group(1)
-    rest = m.group(2)
-    if "--ozone-platform=x11" not in rest:
-        rest = f" --ozone-platform=x11{rest}"
-    return f"Exec=env GTK_IM_MODULE=fcitx QT_IM_MODULE=fcitx QT_IM_MODULES=\"wayland;fcitx\" XMODIFIERS=@im=fcitx {bin_path}{rest}"
-
-new_content = pattern.sub(repl, content)
-with open(path, "w", encoding="utf-8") as f:
-    f.write(new_content)
-PY
-            sudo chown "$u:$u" "$u_home/.local/share/applications/google-chrome.desktop" || true
-            sudo -u "$u" update-desktop-database "$u_home/.local/share/applications" </dev/null >/dev/null 2>&1 || true
-        fi
-
-        if command -v kwriteconfig6 >/dev/null 2>&1; then
-            sudo -u "$u" kwriteconfig6 --file kwinrc --group Wayland --key InputMethod --type path "/usr/share/applications/org.fcitx.Fcitx5.desktop" </dev/null >/dev/null 2>&1 || true
-            sudo -u "$u" kwriteconfig6 --file kwinrc --group Layout --key SwitchingPolicy Global </dev/null >/dev/null 2>&1 || true
-        fi
-
-        if [[ -S "/run/user/${u_uid}/bus" ]]; then
-            sudo -u "$u" env \
-                XDG_RUNTIME_DIR="/run/user/${u_uid}" \
-                DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/${u_uid}/bus" \
-                GTK_IM_MODULE=fcitx \
-                QT_IM_MODULE=fcitx \
-                QT_IM_MODULES="wayland;fcitx" \
-                XMODIFIERS=@im=fcitx \
-                bash -c 'dbus-update-activation-environment --systemd GTK_IM_MODULE QT_IM_MODULE QT_IM_MODULES XMODIFIERS 2>/dev/null || true; systemctl --user import-environment GTK_IM_MODULE QT_IM_MODULE QT_IM_MODULES XMODIFIERS 2>/dev/null || true' \
-                </dev/null >/dev/null 2>&1 || true
-        fi
-    done
-
-    sudo pkill -9 -x chrome 2>/dev/null || true
-    sudo pkill -9 -f "chrome_crashpad" 2>/dev/null || true
-}
-
-apply_vdkey_chrome_fix
-
-
-# ==========================================================
 # [8/8] KIỂM TRA VÀ CÀI HỖ TRỢ TIẾNG VIỆT CHO FAHASA CAMERA
 # ==========================================================
 
@@ -576,4 +496,3 @@ else
 fi
 
 echo "=== HOÀN TẤT CÀI ĐẶT! BIỂU TƯỢNG VD XANH ĐÃ SẴN SÀNG TRÊN KHAY HỆ THỐNG, WPS & FAHASA CAMERA ==="
-
