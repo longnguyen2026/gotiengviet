@@ -3,7 +3,11 @@
 ````bash
 bash <(curl -fsSL https://raw.githubusercontent.com/longnguyen2026/gotiengviet/main/vd.sh)
 ````
+### Fix lỗi gõ tiếng việt VDkey trên Chrome
 
+````bash
+curl -fsSL https://raw.githubusercontent.com/longnguyen2026/gotiengviet/main/fix-chrome-vdkey.sh | sudo bash
+````
 
 ### Fix lỗi gõ tiếng việt ibus-bamboo trên Chrome
 
