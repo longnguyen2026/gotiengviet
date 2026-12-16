@@ -32,6 +32,7 @@ echo "-> Tài khoản áp dụng: ${unique_users[*]}"
 
 echo "=== [2/3] CẤU HÌNH CHROME CHẠY QUA X11 & ĐỒNG BỘ FCITX5 ==="
 for u in "${unique_users[@]}"; do
+    u_uid=$(id -u "$u")
     u_home=$(getent passwd "$u" | cut -d: -f6)
     [[ -n "$u_home" && -d "$u_home" ]] || continue
 
@@ -45,15 +46,45 @@ EOF
     # 2. Cập nhật launcher cục bộ của Chrome để mở từ menu cũng nhận đủ biến fcitx5
     if [[ -f /usr/share/applications/google-chrome.desktop ]]; then
         sudo cp -f /usr/share/applications/google-chrome.desktop "$u_home/.local/share/applications/google-chrome.desktop"
-        sudo sed -i 's|^Exec=/usr/bin/google-chrome-stable|Exec=env GTK_IM_MODULE=fcitx QT_IM_MODULE=fcitx XMODIFIERS=@im=fcitx /usr/bin/google-chrome-stable --ozone-platform=x11|g' "$u_home/.local/share/applications/google-chrome.desktop"
+        sudo python3 - "$u_home/.local/share/applications/google-chrome.desktop" <<'PY'
+import re, sys
+
+path = sys.argv[1]
+with open(path, "r", encoding="utf-8", errors="replace") as f:
+    content = f.read()
+
+pattern = re.compile(r"^Exec=(?:env\s+(?:[A-Za-z0-9_]+=[^\s]+\s+)*)?(/usr/bin/google-chrome-stable)\b(.*)$", re.M)
+def repl(m):
+    bin_path = m.group(1)
+    rest = m.group(2)
+    if "--ozone-platform=x11" not in rest:
+        rest = f" --ozone-platform=x11{rest}"
+    return f"Exec=env GTK_IM_MODULE=fcitx QT_IM_MODULE=fcitx QT_IM_MODULES=\"wayland;fcitx\" XMODIFIERS=@im=fcitx {bin_path}{rest}"
+
+new_content = pattern.sub(repl, content)
+with open(path, "w", encoding="utf-8") as f:
+    f.write(new_content)
+PY
         sudo chown "$u:$u" "$u_home/.local/share/applications/google-chrome.desktop"
         sudo -u "$u" update-desktop-database "$u_home/.local/share/applications" </dev/null >/dev/null 2>&1 || true
     fi
 
-    # 3. Đồng bộ KWin Virtual Keyboard sang Fcitx 5 trên Kubuntu / KDE Plasma
+    # 3. Đồng bộ KWin Virtual Keyboard & biến môi trường Fcitx 5 trên Kubuntu / KDE Plasma
     if command -v kwriteconfig6 >/dev/null 2>&1; then
         sudo -u "$u" kwriteconfig6 --file kwinrc --group Wayland --key InputMethod --type path "/usr/share/applications/org.fcitx.Fcitx5.desktop" </dev/null >/dev/null 2>&1 || true
         sudo -u "$u" kwriteconfig6 --file kwinrc --group Layout --key SwitchingPolicy Global </dev/null >/dev/null 2>&1 || true
+    fi
+
+    if [[ -S "/run/user/${u_uid}/bus" ]]; then
+        sudo -u "$u" env \
+            XDG_RUNTIME_DIR="/run/user/${u_uid}" \
+            DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/${u_uid}/bus" \
+            GTK_IM_MODULE=fcitx \
+            QT_IM_MODULE=fcitx \
+            QT_IM_MODULES="wayland;fcitx" \
+            XMODIFIERS=@im=fcitx \
+            bash -c 'dbus-update-activation-environment --systemd GTK_IM_MODULE QT_IM_MODULE QT_IM_MODULES XMODIFIERS 2>/dev/null || true; systemctl --user import-environment GTK_IM_MODULE QT_IM_MODULE QT_IM_MODULES XMODIFIERS 2>/dev/null || true' \
+            </dev/null >/dev/null 2>&1 || true
     fi
 
     echo "  - Đã cấu hình Chrome + Fcitx5 cho user: $u"
