@@ -411,7 +411,9 @@ block = (
     f"{start_m}\n"
     "export GTK_IM_MODULE=fcitx\n"
     "export QT_IM_MODULE=fcitx\n"
-    "export XMODIFIERS=@im=fcitx\n"
+    "export XMODIFIERS=@im=fcitx\n"# ==========================================================
+# [8/8] KIỂM TRA VÀ CÀI HỖ TRỢ TIẾNG VIỆT CHO FAHASA CAMERA
+# ==========================================================
     f"{end_m}\n"
 )
 
@@ -459,8 +461,9 @@ EOF
 
 apply_vdkey_wps_fix
 
-# Bổ sung đoạn sau fix lỗi không gõ được tiếng việt VDkey trên Chrome
-
+# ==========================================================
+# 16.12.2026 Bổ sung đoạn sau fix lỗi không gõ được tiếng việt VDkey trên Chrome
+# ==========================================================
 apply_vdkey_chrome_fix() {
     echo "-> Đang cấu hình Google Chrome chạy qua X11 & nhận Fcitx5/VDKey..."
 
