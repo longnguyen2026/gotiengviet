@@ -124,6 +124,148 @@ ConfigGUI=fcitx5-ngosen-settings
 Version=2.0.0
 Enabled=True
 Library=vdkey
+# Bổ sung fix lỗi Google Chrome + VDKey trên Wayland
+
+apply_vdkey_chrome_fix() {
+    echo "-> Đang cấu hình Google Chrome + VDKey/Fcitx5 trên Wayland native..."
+
+    local u="$ACTUAL_USER"
+    local u_home
+    local chrome_bin="/usr/bin/google-chrome-stable"
+    local wrapper
+    local app_dir
+    local desktop
+    local source_desktop=""
+
+    # 1. Kiểm tra người dùng
+    if [[ -z "$u" || "$u" == "root" ]] || ! id "$u" >/dev/null 2>&1; then
+        echo "-> Không xác định được tài khoản desktop hợp lệ."
+        return 0
+    fi
+
+    u_home=$(getent passwd "$u" | cut -d: -f6)
+
+    if [[ -z "$u_home" || ! -d "$u_home" ]]; then
+        echo "-> Không tìm thấy HOME của $u."
+        return 0
+    fi
+
+    # 2. Kiểm tra Google Chrome
+    if [[ ! -x "$chrome_bin" ]]; then
+        echo "-> Không phát hiện Google Chrome. Bỏ qua."
+        return 0
+    fi
+
+    for f in \
+        /usr/share/applications/google-chrome.desktop \
+        /usr/share/applications/google-chrome-stable.desktop; do
+        if [[ -f "$f" ]]; then
+            source_desktop="$f"
+            break
+        fi
+    done
+
+    if [[ -z "$source_desktop" ]]; then
+        echo "-> Không tìm thấy launcher Chrome gốc."
+        return 0
+    fi
+
+    # 3. Tạo launcher riêng cho VDKey
+    wrapper="$u_home/.local/bin/google-chrome-vdkey"
+    app_dir="$u_home/.local/share/applications"
+    desktop="$app_dir/google-chrome-vdkey.desktop"
+
+    sudo install -d -o "$u" -g "$u" \
+        "$u_home/.local/bin" "$app_dir"
+
+    sudo tee "$wrapper" >/dev/null <<'EOF'
+#!/usr/bin/env bash
+
+export GTK_IM_MODULE=fcitx
+export QT_IM_MODULE=fcitx
+export XMODIFIERS=@im=fcitx
+
+exec /usr/bin/google-chrome-stable \
+    --ozone-platform=wayland "$@"
+EOF
+
+    sudo chmod 755 "$wrapper"
+    sudo chown "$u:$u" "$wrapper"
+
+    # 4. Tạo launcher riêng, không sửa launcher hệ thống
+    sudo cp "$source_desktop" "$desktop"
+
+    sudo python3 - "$desktop" "$wrapper" <<'PY'
+import re
+import sys
+
+path, wrapper = sys.argv[1:3]
+
+with open(path, "r", encoding="utf-8") as f:
+    lines = f.readlines()
+
+result = []
+count = 0
+
+for line in lines:
+    if line.startswith("Exec="):
+        value = line[len("Exec="):].strip()
+
+        # Bỏ tham số Ozone cũ nếu có
+        value = re.sub(
+            r'--ozone-platform=(?:x11|wayland)\s*',
+            '',
+            value
+        )
+
+        # Thay chương trình thực thi, giữ nguyên %U, %u...
+        match = re.match(r'(?:"[^"]+"|\S+)', value)
+
+        if match:
+            value = '"' + wrapper + '"' + value[match.end():]
+        else:
+            value = '"' + wrapper + '"'
+
+        line = "Exec=" + value + "\n"
+        count += 1
+
+    result.append(line)
+
+if count == 0:
+    raise SystemExit("Không tìm thấy dòng Exec= trong launcher Chrome.")
+
+# Đổi tên launcher
+for i, line in enumerate(result):
+    if line.startswith("Name="):
+        result[i] = "Name=Google Chrome (VDKey)\n"
+        break
+
+with open(path, "w", encoding="utf-8") as f:
+    f.writelines(result)
+PY
+
+    sudo chmod 644 "$desktop"
+    sudo chown "$u:$u" "$desktop"
+
+    # 5. Cập nhật cơ sở dữ liệu launcher
+    if command -v update-desktop-database >/dev/null 2>&1; then
+        sudo -u "$u" update-desktop-database \
+            "$app_dir" >/dev/null 2>&1 || true
+    fi
+
+    echo "-> Đã tạo launcher Google Chrome (VDKey)."
+    echo "-> Backend: Wayland native."
+    echo "-> GTK_IM_MODULE=fcitx"
+    echo "-> QT_IM_MODULE=fcitx"
+    echo "-> XMODIFIERS=@im=fcitx"
+    echo "-> Không thay đổi cấu hình KWin."
+    echo "-> Không đóng Chrome đang chạy."
+
+    echo "-> Hãy đóng Chrome bình thường và mở lại từ launcher mới."
+}
+
+apply_vdkey_chrome_fix
+
 Type=SharedLibrary
 OnDemand=False
 Configurable=True
@@ -459,81 +601,150 @@ EOF
 
 apply_vdkey_wps_fix
 
-# Bổ sung fix lỗi
 
+# ==========================================================
+# Bổ sung fix lỗi Google Chrome + VDKey trên Wayland
+# ==========================================================
 apply_vdkey_chrome_fix() {
-    echo "-> Đang cấu hình Google Chrome chạy qua X11 & nhận Fcitx5/VDKey..."
+    echo "-> Đang cấu hình Google Chrome + VDKey/Fcitx5 trên Wayland native..."
 
-    local chrome_users=()
-    [[ -n "${ACTUAL_USER:-}" && "$ACTUAL_USER" != "root" ]] && chrome_users+=("$ACTUAL_USER")
-    for u in "${SUDO_USER:-}" it fhs long nhanvien; do
-        if [[ -n "$u" && "$u" != "root" ]] && id "$u" >/dev/null 2>&1; then
-            chrome_users+=("$u")
+    local u="$ACTUAL_USER"
+    local u_home
+    local chrome_bin="/usr/bin/google-chrome-stable"
+    local wrapper
+    local app_dir
+    local desktop
+    local source_desktop=""
+
+    # 1. Kiểm tra người dùng
+    if [[ -z "$u" || "$u" == "root" ]] || ! id "$u" >/dev/null 2>&1; then
+        echo "-> Không xác định được tài khoản desktop hợp lệ."
+        return 0
+    fi
+
+    u_home=$(getent passwd "$u" | cut -d: -f6)
+
+    if [[ -z "$u_home" || ! -d "$u_home" ]]; then
+        echo "-> Không tìm thấy HOME của $u."
+        return 0
+    fi
+
+    # 2. Kiểm tra Google Chrome
+    if [[ ! -x "$chrome_bin" ]]; then
+        echo "-> Không phát hiện Google Chrome. Bỏ qua."
+        return 0
+    fi
+
+    for f in \
+        /usr/share/applications/google-chrome.desktop \
+        /usr/share/applications/google-chrome-stable.desktop; do
+        if [[ -f "$f" ]]; then
+            source_desktop="$f"
+            break
         fi
     done
-    mapfile -t unique_chrome_users < <(printf '%s\n' "${chrome_users[@]}" | awk '!seen[$0]++')
 
-    for u in "${unique_chrome_users[@]}"; do
-        local u_uid u_home
-        u_uid=$(id -u "$u")
-        u_home=$(getent passwd "$u" | cut -d: -f6)
-        [[ -n "$u_home" && -d "$u_home" ]] || continue
+    if [[ -z "$source_desktop" ]]; then
+        echo "-> Không tìm thấy launcher Chrome gốc."
+        return 0
+    fi
 
-        sudo -u "$u" mkdir -p "$u_home/.config" "$u_home/.local/share/applications" </dev/null || true
+    # 3. Tạo launcher riêng cho VDKey
+    wrapper="$u_home/.local/bin/google-chrome-vdkey"
+    app_dir="$u_home/.local/share/applications"
+    desktop="$app_dir/google-chrome-vdkey.desktop"
 
-        sudo tee "$u_home/.config/chrome-flags.conf" >/dev/null <<'EOF'
---ozone-platform=x11
+    sudo install -d -o "$u" -g "$u" \
+        "$u_home/.local/bin" "$app_dir"
+
+    sudo tee "$wrapper" >/dev/null <<'EOF'
+#!/usr/bin/env bash
+
+export GTK_IM_MODULE=fcitx
+export QT_IM_MODULE=fcitx
+export XMODIFIERS=@im=fcitx
+
+exec /usr/bin/google-chrome-stable \
+    --ozone-platform=wayland "$@"
 EOF
-        sudo chown "$u:$u" "$u_home/.config/chrome-flags.conf" || true
 
-        if [[ -f /usr/share/applications/google-chrome.desktop ]]; then
-            sudo cp -f /usr/share/applications/google-chrome.desktop "$u_home/.local/share/applications/google-chrome.desktop"
-            sudo python3 - "$u_home/.local/share/applications/google-chrome.desktop" <<'PY'
-import re, sys
+    sudo chmod 755 "$wrapper"
+    sudo chown "$u:$u" "$wrapper"
 
-path = sys.argv[1]
-with open(path, "r", encoding="utf-8", errors="replace") as f:
-    content = f.read()
+    # 4. Tạo launcher riêng, không sửa launcher hệ thống
+    sudo cp "$source_desktop" "$desktop"
 
-pattern = re.compile(r"^Exec=(?:env\s+(?:[A-Za-z0-9_]+=[^\s]+\s+)*)?(/usr/bin/google-chrome-stable)\b(.*)$", re.M)
-def repl(m):
-    bin_path = m.group(1)
-    rest = m.group(2)
-    if "--ozone-platform=x11" not in rest:
-        rest = f" --ozone-platform=x11{rest}"
-    return f"Exec=env GTK_IM_MODULE=fcitx QT_IM_MODULE=fcitx QT_IM_MODULES=\"wayland;fcitx\" XMODIFIERS=@im=fcitx {bin_path}{rest}"
+    sudo python3 - "$desktop" "$wrapper" <<'PY'
+import re
+import sys
 
-new_content = pattern.sub(repl, content)
+path, wrapper = sys.argv[1:3]
+
+with open(path, "r", encoding="utf-8") as f:
+    lines = f.readlines()
+
+result = []
+count = 0
+
+for line in lines:
+    if line.startswith("Exec="):
+        value = line[len("Exec="):].strip()
+
+        # Bỏ tham số Ozone cũ nếu có
+        value = re.sub(
+            r'--ozone-platform=(?:x11|wayland)\s*',
+            '',
+            value
+        )
+
+        # Thay chương trình thực thi, giữ nguyên %U, %u...
+        match = re.match(r'(?:"[^"]+"|\S+)', value)
+
+        if match:
+            value = '"' + wrapper + '"' + value[match.end():]
+        else:
+            value = '"' + wrapper + '"'
+
+        line = "Exec=" + value + "\n"
+        count += 1
+
+    result.append(line)
+
+if count == 0:
+    raise SystemExit("Không tìm thấy dòng Exec= trong launcher Chrome.")
+
+# Đổi tên launcher
+for i, line in enumerate(result):
+    if line.startswith("Name="):
+        result[i] = "Name=Google Chrome (VDKey)\n"
+        break
+
 with open(path, "w", encoding="utf-8") as f:
-    f.write(new_content)
+    f.writelines(result)
 PY
-            sudo chown "$u:$u" "$u_home/.local/share/applications/google-chrome.desktop" || true
-            sudo -u "$u" update-desktop-database "$u_home/.local/share/applications" </dev/null >/dev/null 2>&1 || true
-        fi
 
-        if command -v kwriteconfig6 >/dev/null 2>&1; then
-            sudo -u "$u" kwriteconfig6 --file kwinrc --group Wayland --key InputMethod --type path "/usr/share/applications/org.fcitx.Fcitx5.desktop" </dev/null >/dev/null 2>&1 || true
-            sudo -u "$u" kwriteconfig6 --file kwinrc --group Layout --key SwitchingPolicy Global </dev/null >/dev/null 2>&1 || true
-        fi
+    sudo chmod 644 "$desktop"
+    sudo chown "$u:$u" "$desktop"
 
-        if [[ -S "/run/user/${u_uid}/bus" ]]; then
-            sudo -u "$u" env \
-                XDG_RUNTIME_DIR="/run/user/${u_uid}" \
-                DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/${u_uid}/bus" \
-                GTK_IM_MODULE=fcitx \
-                QT_IM_MODULE=fcitx \
-                QT_IM_MODULES="wayland;fcitx" \
-                XMODIFIERS=@im=fcitx \
-                bash -c 'dbus-update-activation-environment --systemd GTK_IM_MODULE QT_IM_MODULE QT_IM_MODULES XMODIFIERS 2>/dev/null || true; systemctl --user import-environment GTK_IM_MODULE QT_IM_MODULE QT_IM_MODULES XMODIFIERS 2>/dev/null || true' \
-                </dev/null >/dev/null 2>&1 || true
-        fi
-    done
+    # 5. Cập nhật cơ sở dữ liệu launcher
+    if command -v update-desktop-database >/dev/null 2>&1; then
+        sudo -u "$u" update-desktop-database \
+            "$app_dir" >/dev/null 2>&1 || true
+    fi
 
-    sudo pkill -9 -x chrome 2>/dev/null || true
-    sudo pkill -9 -f "chrome_crashpad" 2>/dev/null || true
+    echo "-> Đã tạo launcher Google Chrome (VDKey)."
+    echo "-> Backend: Wayland native."
+    echo "-> GTK_IM_MODULE=fcitx"
+    echo "-> QT_IM_MODULE=fcitx"
+    echo "-> XMODIFIERS=@im=fcitx"
+    echo "-> Không thay đổi cấu hình KWin."
+    echo "-> Không đóng Chrome đang chạy."
+
+    echo "-> Hãy đóng Chrome bình thường và mở lại từ launcher mới."
 }
 
 apply_vdkey_chrome_fix
+
 
 # ==========================================================
 # [8/8] KIỂM TRA VÀ CÀI HỖ TRỢ TIẾNG VIỆT CHO FAHASA CAMERA
