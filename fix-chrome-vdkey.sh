@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# Fix lỗi Chrome không gõ được tiếng việt VDkey
+# Fix lỗi Chrome không gõ được tiếng việt VDkey (giữ cấu hình cố định sau khi khởi động lại)
 
 echo "=== [1/3] XÁC ĐỊNH TÀI KHOẢN NGƯỜI DÙNG ==="
 LOGIN_USER=$(logname 2>/dev/null || true)
@@ -30,20 +30,45 @@ if [[ ${#unique_users[@]} -eq 0 ]]; then
 fi
 echo "-> Tài khoản áp dụng: ${unique_users[*]}"
 
-echo "=== [2/3] CẤU HÌNH CHROME CHẠY QUA X11 & ĐỒNG BỘ FCITX5 ==="
+echo "=== [2/3] CẤU HÌNH CHROME CHẠY QUA X11 & ĐỒNG BỘ FCITX5 CỐ ĐỊNH ==="
 for u in "${unique_users[@]}"; do
     u_uid=$(id -u "$u")
     u_home=$(getent passwd "$u" | cut -d: -f6)
     [[ -n "$u_home" && -d "$u_home" ]] || continue
 
+    sudo -u "$u" mkdir -p \
+        "$u_home/.config" \
+        "$u_home/.config/environment.d" \
+        "$u_home/.config/autostart" \
+        "$u_home/.local/share/applications" </dev/null
+
     # 1. Ghi cờ --ozone-platform=x11 vào chrome-flags.conf
-    sudo -u "$u" mkdir -p "$u_home/.config" "$u_home/.local/share/applications" </dev/null
     sudo tee "$u_home/.config/chrome-flags.conf" >/dev/null <<'EOF'
 --ozone-platform=x11
 EOF
     sudo chown "$u:$u" "$u_home/.config/chrome-flags.conf"
 
-    # 2. Cập nhật launcher cục bộ của Chrome để mở từ menu cũng nhận đủ biến fcitx5
+    # 2. Lưu biến môi trường Fcitx5 cố định cho user sau khi reboot
+    sudo tee "$u_home/.config/environment.d/90-fcitx5-chrome.conf" >/dev/null <<'EOF'
+GTK_IM_MODULE=fcitx
+QT_IM_MODULE=fcitx
+QT_IM_MODULES=wayland;fcitx
+XMODIFIERS=@im=fcitx
+EOF
+    sudo chown "$u:$u" "$u_home/.config/environment.d/90-fcitx5-chrome.conf"
+
+    # 3. Tạo autostart nạp biến sớm vào D-Bus / systemd khi đăng nhập phiên desktop
+    sudo tee "$u_home/.config/autostart/fcitx5-env-sync.desktop" >/dev/null <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Fcitx5 Environment Sync
+Exec=/bin/bash -c "dbus-update-activation-environment --systemd GTK_IM_MODULE QT_IM_MODULE QT_IM_MODULES XMODIFIERS; systemctl --user import-environment GTK_IM_MODULE QT_IM_MODULE QT_IM_MODULES XMODIFIERS"
+X-KDE-AutostartPhase=0
+NoDisplay=true
+EOF
+    sudo chown "$u:$u" "$u_home/.config/autostart/fcitx5-env-sync.desktop"
+
+    # 4. Cập nhật launcher cục bộ của Chrome để mở từ menu cũng nhận đủ biến fcitx5
     if [[ -f /usr/share/applications/google-chrome.desktop ]]; then
         sudo cp -f /usr/share/applications/google-chrome.desktop "$u_home/.local/share/applications/google-chrome.desktop"
         sudo python3 - "$u_home/.local/share/applications/google-chrome.desktop" <<'PY'
@@ -69,7 +94,7 @@ PY
         sudo -u "$u" update-desktop-database "$u_home/.local/share/applications" </dev/null >/dev/null 2>&1 || true
     fi
 
-    # 3. Đồng bộ KWin Virtual Keyboard & biến môi trường Fcitx 5 trên Kubuntu / KDE Plasma
+    # 5. Đồng bộ KWin Virtual Keyboard & biến môi trường Fcitx 5 trên Kubuntu / KDE Plasma
     if command -v kwriteconfig6 >/dev/null 2>&1; then
         sudo -u "$u" kwriteconfig6 --file kwinrc --group Wayland --key InputMethod --type path "/usr/share/applications/org.fcitx.Fcitx5.desktop" </dev/null >/dev/null 2>&1 || true
         sudo -u "$u" kwriteconfig6 --file kwinrc --group Layout --key SwitchingPolicy Global </dev/null >/dev/null 2>&1 || true
@@ -87,11 +112,12 @@ PY
             </dev/null >/dev/null 2>&1 || true
     fi
 
-    echo "  - Đã cấu hình Chrome + Fcitx5 cho user: $u"
+    echo "  - Đã cấu hình Chrome + Fcitx5 cố định cho user: $u"
 done
 
 echo "=== [3/3] DỌN TIẾN TRÌNH CHROME CŨ ĐỂ ÁP DỤNG ==="
 sudo pkill -9 -x chrome 2>/dev/null || true
+sudo pkill -9 -f "/opt/google/chrome/chrome" 2>/dev/null || true
 sudo pkill -9 -f "chrome_crashpad" 2>/dev/null || true
 
 echo "=== HOÀN TẤT! MỞ LẠI GOOGLE CHROME ĐỂ GÕ TIẾNG VIỆT ==="
