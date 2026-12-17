@@ -30,7 +30,19 @@ if [[ ${#unique_users[@]} -eq 0 ]]; then
 fi
 echo "-> Tài khoản áp dụng: ${unique_users[*]}"
 
-echo "=== [2/3] CẤU HÌNH CHROME CHẠY QUA X11 & ĐỒNG BỘ FCITX5 CỐ ĐỊNH ==="
+echo "=== [2/3] TẠO WRAPPER X11 & CẤU HÌNH ĐỒNG BỘ FCITX5 CỐ ĐỊNH ==="
+if [[ -x /usr/bin/google-chrome-stable ]]; then
+    sudo tee /usr/local/bin/google-chrome-stable >/dev/null <<'EOF'
+#!/usr/bin/env bash
+export GTK_IM_MODULE=fcitx
+export QT_IM_MODULE=fcitx
+export QT_IM_MODULES="wayland;fcitx"
+export XMODIFIERS=@im=fcitx
+exec /usr/bin/google-chrome-stable --ozone-platform=x11 "$@"
+EOF
+    sudo chmod +x /usr/local/bin/google-chrome-stable
+fi
+
 for u in "${unique_users[@]}"; do
     u_uid=$(id -u "$u")
     u_home=$(getent passwd "$u" | cut -d: -f6)
@@ -116,8 +128,8 @@ PY
 done
 
 echo "=== [3/3] DỌN TIẾN TRÌNH CHROME CŨ ĐỂ ÁP DỤNG ==="
-sudo pkill -9 -x chrome 2>/dev/null || true
-sudo pkill -9 -f "/opt/google/chrome/chrome" 2>/dev/null || true
-sudo pkill -9 -f "chrome_crashpad" 2>/dev/null || true
+sudo pkill -9 -x chrome >/dev/null 2>&1 || true
+sudo pkill -9 -f "/opt/google/chrome/[c]hrome" >/dev/null 2>&1 || true
+sudo pkill -9 -f "[c]hrome_crashpad" >/dev/null 2>&1 || true
 
 echo "=== HOÀN TẤT! MỞ LẠI GOOGLE CHROME ĐỂ GÕ TIẾNG VIỆT ==="
